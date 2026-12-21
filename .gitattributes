@@ -1,0 +1,3 @@
+# the same line endings on every system: scripts must run in containers too
+* text=auto eol=lf
+*.ico binary
