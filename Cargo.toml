@@ -1,6 +1,6 @@
 [package]
 name = "vst3-list"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2024"
 description = "Lists the installed VST plugins by reading their metadata, and helps moving them to another computer"
 repository = "https://github.com/sasa-misia/vst3-list"

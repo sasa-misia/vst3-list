@@ -15,12 +15,12 @@ architecture, copies, and what needs attention. It can also carry your plugins t
    [latest release](https://github.com/sasa-misia/vst3-list/releases/latest). On Windows, the one with `gui` in its
    name opens a window and the other is for the terminal; on macOS and Linux one archive holds both.
 2. Open it: the plugins of the standard folders appear by themselves.
-3. *Save list* writes the Excel file or the web page.
+3. *Save list* writes the Excel file or the web page in the folder `vst3-lists`, next to the program.
 
 From the terminal:
 
 ```bash
-vst3-list                          # writes VST3_List.xlsx here
+vst3-list                          # writes vst3-lists/VST3_List.xlsx next to the program
 vst3-list --format xlsx,html       # also the web page
 vst3-list inventory                # what each vendor keeps outside the plugin folder
 ```

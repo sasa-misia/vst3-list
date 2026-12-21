@@ -29,9 +29,9 @@ struct ListOptions {
     /// Plugin folder, repeat it for more; the same order counts for a restore [default: the standard VST3 folders of this system]
     #[arg(long, short, global = true)]
     folder: Vec<PathBuf>,
-    /// Where to write the lists
-    #[arg(long, short, default_value = ".")]
-    out: PathBuf,
+    /// Where to write the lists [default: the folder "vst3-lists" next to this program]
+    #[arg(long, short)]
+    out: Option<PathBuf>,
     /// Files to write
     #[arg(long, value_delimiter = ',', default_value = "xlsx")]
     format: Vec<OutputFormat>,
@@ -86,9 +86,13 @@ fn run(cli: Cli) -> Result<()> {
     let places = Places::detect(&folders);
     match cli.command {
         None => {
+            let out = cli.list.out.map_or_else(export::default_folder, Ok)?;
+            // before the scan, which takes long: better to know now
+            std::fs::create_dir_all(&out)
+                .with_context(|| format!("Cannot write in {}: choose a folder with --out", out.display()))?;
             let scan = scan_with_progress(&folders)?;
             print_summary(&scan);
-            for path in export::write(&scan, &cli.list.out, &cli.list.format)? {
+            for path in export::write(&scan, &out, &cli.list.format)? {
                 println!("Written: {}", path.display());
             }
         }

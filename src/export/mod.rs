@@ -49,6 +49,21 @@ pub const LIST_NAME: &str = "VST3_List";
 pub const VENDORS_NAME: &str = "VST3_ByVendor";
 pub const CHECK_NAME: &str = "VST3_2Check";
 
+/// Folder of the lists, made next to the program.
+pub const OUTPUT_FOLDER: &str = "vst3-lists";
+
+/// Where the lists go when no folder is chosen: always the same place, wherever the program is started from.
+pub fn default_folder() -> Result<PathBuf> {
+    let program = std::env::current_exe().context("Cannot tell where this program is")?;
+    Ok(folder_beside(&program))
+}
+
+fn folder_beside(program: &Path) -> PathBuf {
+    // on macOS the window is a file inside `vst3-list.app`, which must stay as it was signed
+    let app = program.ancestors().find(|path| path.extension().is_some_and(|extension| extension == "app"));
+    app.unwrap_or(program).with_file_name(OUTPUT_FOLDER)
+}
+
 /// Writes the chosen formats and returns the files created.
 pub fn write(scan: &Scan, folder: &Path, formats: &[OutputFormat]) -> Result<Vec<PathBuf>> {
     fs::create_dir_all(folder).with_context(|| format!("Cannot create {}", folder.display()))?;
@@ -155,7 +170,15 @@ fn write_csv(path: &Path, rows: &Rows) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::safe_cell;
+    use super::{folder_beside, safe_cell};
+    use std::path::Path;
+
+    #[test]
+    fn lists_go_next_to_the_program() {
+        assert_eq!(folder_beside(Path::new("tools/vst3-list")), Path::new("tools/vst3-lists"));
+        let inside_app = Path::new("tools/vst3-list.app/Contents/MacOS/vst3-list-gui");
+        assert_eq!(folder_beside(inside_app), Path::new("tools/vst3-lists"));
+    }
 
     #[test]
     fn formulas_in_metadata_are_neutralised() {
