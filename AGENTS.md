@@ -19,8 +19,14 @@ bash scripts/check.sh              # format + lints + tests + agent files
 bash scripts/package.sh SYSTEM     # files of a release, in dist/
 ```
 
-`bash scripts/check.sh` must pass before any commit: gate the commit on its exit status, never on
-piped output. `agents <cmd>` means `python scripts/agents.py <cmd>`.
+Check what the change can break, no more:
+
+- Only manuals (`*.md`, `LICENSE`): `agents check`, a few seconds. No build, no tests.
+- While working: only the tests of the part you touch, such as `cargo test --test portable_setup`.
+- Before committing anything else: `bash scripts/check.sh`, once. If it grows beyond a minute or two, choose the
+  affected tests here and leave the whole suite to GitHub and to releases.
+
+Gate the commit on the exit status, never on piped output. `agents <cmd>` means `python scripts/agents.py <cmd>`.
 
 ## Pillars (never weakened; changed only by the maintainer)
 

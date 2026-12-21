@@ -6,7 +6,7 @@ The rules of how work moves from a request to production. Rules of the code:
 
 ## Quality gate
 
-- `bash scripts/check.sh` passes before every commit; a check is fixed, never skipped or disabled.
+- The check that the change needs (`AGENTS.md`, "Commands") passes before every commit; a check is fixed, never skipped or disabled.
 - Done means used for real: types and tests pass, then the running thing is rebuilt or
   restarted and exercised as a user would (window and terminal on the real plugin folders, which are only read), its logs read. What could not be
   run is said, never reported as checked.
