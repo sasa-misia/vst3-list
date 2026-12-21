@@ -39,5 +39,7 @@ The first time, Windows and macOS may warn you that the program is not signed: s
 | Change the code | [Contributing](CONTRIBUTING.md) |
 | See what changed | [Changelog](CHANGELOG.md) |
 
+Free to use, change and share: [MIT licence](LICENSE).
+
 If you like it, let me know, or have a look at my studio:
 [2Musicians Studio](https://2musicians-studio.com/). Cheers ✌🏻

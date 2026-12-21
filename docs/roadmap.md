@@ -7,7 +7,7 @@ What remains, in priority order, with enough context to pick each item up. Decis
 
 Where the work stands, to pick it up later (≤ 30 lines; history goes to `CHANGELOG.md`):
 
-- Version 2.0.0 is merged: list, window, inventory, backup, restore. 2.1.0 writes the lists next to the program.
+- Version 2.1.0 is released: list, window, inventory, backup, restore. It writes the lists next to the program.
 
 ## Backlog
 
@@ -28,4 +28,4 @@ released. A fact not verified says so.
 
 Decisions waiting for the maintainer, including inferred rules not yet confirmed:
 
-- The repository has no licence: without one, nobody may legally reuse the code. Which one?
+None now.
