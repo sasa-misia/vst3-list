@@ -4,6 +4,10 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- MIT licence.
+
 ## [2.1.0] - 2026-12-21
 
 The first published files of version 2: everything new is under
