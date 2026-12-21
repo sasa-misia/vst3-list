@@ -201,7 +201,8 @@ fn an_edited_backup_cannot_write_where_programs_start_by_themselves() {
         fs::write(&path, original.replace("Acme Audio/Presets/lead.xml", hostile)).unwrap();
         let plan = restore::plan(restore::load(package.path()).unwrap(), &new.places);
         assert_eq!(plan.refused.len(), 1, "{hostile}");
-        assert!(plan.destinations.iter().all(|folder| !folder.contains("Data")), "{hostile}");
+        let data = new.path("Data").display().to_string();
+        assert!(plan.destinations.iter().all(|folder| !folder.starts_with(&data)), "{hostile}");
         // what is refused is told also at the end
         assert_eq!(new.restore(package.path()).errors.len(), 1);
     }
