@@ -40,7 +40,7 @@ jobs:
       matrix:
         include:
           - { system: windows-x64, os: windows-latest }
-          - { system: macos, os: macos-latest }
+          # not macOS: GitHub often has no Mac free, and one missing build would stop them all
           # the oldest Ubuntu available, so that the window also starts on older distributions
           - { system: linux-x64, os: ubuntu-22.04 }
           - { system: linux-arm64, os: ubuntu-22.04-arm }

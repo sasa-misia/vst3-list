@@ -7,7 +7,7 @@ architecture, copies, and what needs attention. It can also carry your plugins t
   value comes from.
 - **Read only**: your plugins are only read; nothing is installed or replaced unless you ask for a restore.
 - **Easy to read**: a window with search and filters, an Excel file, or a web page that works offline.
-- **Ready to use**: one file for Windows, macOS or Linux, nothing to install.
+- **Ready to use**: one file for Windows or Linux, nothing to install. The one for macOS is added to a release later.
 
 ## Use it
 
