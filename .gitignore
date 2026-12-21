@@ -4,6 +4,7 @@
 *.exe
 
 # lists made by the program
+vst3-lists/
 VST3_List.*
 VST3_ByVendor.csv
 VST3_2Check.csv

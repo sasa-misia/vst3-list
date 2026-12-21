@@ -38,8 +38,10 @@ Choose another one with *More* → *Choose another folder*, or `--folder PATH` (
 | Notes | See below |
 
 The Excel file and the web page have three parts: the plugins, the plugins of each vendor, and what to check.
-CSV (three files) and JSON are there for other programs: `--format xlsx,html,csv,json`, and `--out FOLDER` to
-choose where.
+CSV (three files) and JSON are there for other programs: `--format xlsx,html,csv,json`.
+
+The files go in the folder `vst3-lists`, next to the program; a new list replaces the old one. If the program is in a
+folder where you cannot write, move it, or choose another folder in the terminal with `--out FOLDER`.
 
 ## What to check
 

@@ -185,10 +185,8 @@ impl App {
     }
 
     fn save(&mut self, format: OutputFormat) {
-        let Some(folder) = rfd::FileDialog::new().set_title("Where to save the list").pick_folder() else {
-            return;
-        };
-        self.message = Some(match export::write(&self.scan, &folder, &[format]) {
+        let saved = export::default_folder().and_then(|folder| export::write(&self.scan, &folder, &[format]));
+        self.message = Some(match saved {
             Ok(files) => {
                 let names: Vec<String> = files.iter().map(|path| path.display().to_string()).collect();
                 Ok(format!("Saved: {}", names.join(", ")))
