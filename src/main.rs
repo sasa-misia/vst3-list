@@ -1,0 +1,267 @@
+//! Command line of vst3-list: prints a summary and writes the lists.
+use anyhow::{Context, Result, bail};
+use clap::{Args, Parser, Subcommand};
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
+use vst3_list::backup::{self, Control};
+use vst3_list::dependencies::{self, Inventory, Vendor};
+use vst3_list::export::{self, OutputFormat};
+use vst3_list::files::human_size;
+use vst3_list::model::Scan;
+use vst3_list::places::{self, Places};
+use vst3_list::{names, restore, scan};
+
+/// Lists the installed VST plugins by reading their metadata. Nothing is changed unless you use
+/// "backup" or "restore" with --apply.
+#[derive(Parser)]
+#[command(version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+    #[command(flatten)]
+    list: ListOptions,
+}
+
+#[derive(Args)]
+struct ListOptions {
+    /// Plugin folder, repeat it for more; the same order counts for a restore [default: the standard VST3 folders of this system]
+    #[arg(long, short, global = true)]
+    folder: Vec<PathBuf>,
+    /// Where to write the lists
+    #[arg(long, short, default_value = ".")]
+    out: PathBuf,
+    /// Files to write
+    #[arg(long, value_delimiter = ',', default_value = "xlsx")]
+    format: Vec<OutputFormat>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Show what plugins need outside their folder (read only)
+    Inventory {
+        /// Print everything as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Copy plugins, their data and registry keys into a folder
+    Backup {
+        /// Backup folder
+        #[arg(long)]
+        to: PathBuf,
+        /// Only this vendor (repeat it for more)
+        #[arg(long)]
+        vendor: Vec<String>,
+        /// Also copy folders whose match with the vendor is only probable
+        #[arg(long)]
+        include_possible: bool,
+        /// Copy for real: without it, only the preview is shown
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Put a backup in place on this computer, keeping the files that already exist
+    Restore {
+        /// Backup folder
+        #[arg(long)]
+        from: PathBuf,
+        /// Copy for real: without it, only the preview is shown
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<()> {
+    let folders = if cli.list.folder.is_empty() { places::default_plugin_folders() } else { cli.list.folder };
+    let places = Places::detect(&folders);
+    match cli.command {
+        None => {
+            let scan = scan_with_progress(&folders)?;
+            print_summary(&scan);
+            for path in export::write(&scan, &cli.list.out, &cli.list.format)? {
+                println!("Written: {}", path.display());
+            }
+        }
+        Some(Command::Inventory { json }) => {
+            let inventory = dependencies::inventory(&scan_with_progress(&folders)?, &places);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&inventory)?);
+            } else {
+                print_inventory(&inventory);
+            }
+        }
+        Some(Command::Backup { to, vendor, include_possible, apply }) => {
+            let inventory = dependencies::inventory(&scan_with_progress(&folders)?, &places);
+            let chosen = choose(&inventory, &vendor)?;
+            let mut plan = backup::plan(&chosen, &places, include_possible);
+            plan.not_copied.extend(inventory.errors.iter().map(|error| format!("Not readable: {error}")));
+            println!(
+                "{} vendors, {} files, {}, {} registry values",
+                plan.vendors.len(),
+                plan.files.len(),
+                human_size(plan.size()),
+                plan.registry.len()
+            );
+            if !apply {
+                print_list("Would not be copied", &plan.not_copied);
+                println!("Preview only. Add --apply to copy.");
+                return Ok(());
+            }
+            let manifest = with_byte_progress(|control| backup::run(plan, &to, control))?;
+            println!("Copied {} files to {}", manifest.files.len(), to.display());
+            print_list("Not copied", &manifest.not_copied);
+            println!("The backup may contain licences and account data: keep it private.");
+            if manifest.failed > 0 {
+                bail!("The backup is not complete: {} files could not be copied", manifest.failed);
+            }
+        }
+        Some(Command::Restore { from, apply }) => restore_command(&from, apply, &places)?,
+    }
+    Ok(())
+}
+
+fn restore_command(from: &Path, apply: bool, places: &Places) -> Result<()> {
+    let plan = restore::plan(restore::load(from)?, places);
+    println!(
+        "{} files to create ({}), {} already there, {} registry values",
+        plan.create.len(),
+        human_size(plan.size()),
+        plan.already_there,
+        plan.registry.len()
+    );
+    let destinations: Vec<String> = plan.destinations.iter().cloned().collect();
+    print_list("Would write in", &destinations);
+    print_list("Kept, because different on this computer", &display(&plan.different));
+    print_list("Cannot be restored", &plan.refused);
+    if !apply {
+        println!("Preview only. Add --apply to copy.");
+        return Ok(());
+    }
+    let report = with_byte_progress(|control| Ok(restore::run(plan, from, places, control)))?;
+    println!(
+        "Created {} files and {} registry values ({} already present, kept)",
+        report.files, report.registry_values, report.registry_kept
+    );
+    print_list("Errors (system folders need a terminal opened as administrator)", &report.errors);
+    if !report.errors.is_empty() {
+        bail!("The restore is not complete");
+    }
+    Ok(())
+}
+
+fn choose<'a>(inventory: &'a Inventory, wanted: &[String]) -> Result<Vec<&'a Vendor>> {
+    if wanted.is_empty() {
+        return Ok(inventory.vendors.iter().collect());
+    }
+    wanted
+        .iter()
+        .map(|name| {
+            inventory
+                .vendors
+                .iter()
+                .find(|vendor| names::same(&vendor.name, name))
+                .with_context(|| format!("No plugin of this vendor: {name}"))
+        })
+        .collect()
+}
+
+fn scan_with_progress(folders: &[PathBuf]) -> Result<Scan> {
+    let show = std::io::stderr().is_terminal();
+    let result = scan::scan(
+        folders,
+        &scan::Progress {
+            step: &|done, total| {
+                if show {
+                    eprint!("\rReading plugins: {done}/{total}");
+                }
+            },
+        },
+    );
+    if show {
+        eprintln!();
+    }
+    result
+}
+
+fn with_byte_progress<T>(work: impl FnOnce(&Control) -> Result<T>) -> Result<T> {
+    let show = std::io::stderr().is_terminal();
+    let result = work(&Control {
+        cancelled: &AtomicBool::new(false),
+        step: &|done, total| {
+            if show {
+                eprint!("\rCopying: {} of {}   ", human_size(done), human_size(total));
+                // progress is cosmetic: a closed terminal must not stop the copy
+                let _ = std::io::stderr().flush();
+            }
+        },
+    });
+    if show {
+        eprintln!();
+    }
+    result
+}
+
+fn print_summary(scan: &Scan) {
+    let count =
+        |test: &dyn Fn(&vst3_list::model::Plugin) -> bool| scan.plugins.iter().filter(|p| test(p)).count();
+    println!("{} plugins in {}", scan.plugins.len(), display(&scan.roots).join(", "));
+    println!("  with a declared version: {}", count(&|p| p.version.is_some()));
+    println!("  with a declared vendor:  {}", count(&|p| p.declared_vendor.is_some()));
+    println!("  to check:                {}", count(&|p| p.issues.iter().any(|issue| issue.is_problem())));
+    println!("  other files:             {}", scan.extra_files.len());
+    print_list("Folders not read", &scan.errors);
+}
+
+fn print_inventory(inventory: &Inventory) {
+    for vendor in &inventory.vendors {
+        if vendor.folders.is_empty() && vendor.registry_keys.is_empty() {
+            continue;
+        }
+        println!(
+            "{} ({} plugins, {} of data)",
+            vendor.name,
+            vendor.plugins.len(),
+            human_size(vendor.data_size())
+        );
+        for folder in &vendor.folders {
+            let mark = if folder.certain { "folder  " } else { "possible" };
+            println!("  {mark}  {} ({})", folder.path.display(), human_size(folder.size));
+        }
+        for (hive, key) in &vendor.registry_keys {
+            println!("  registry  {hive}\\{key}");
+        }
+        for path in &vendor.external_content {
+            println!("  elsewhere {}", path.display());
+        }
+    }
+    let alone =
+        inventory.vendors.iter().filter(|v| v.folders.is_empty() && v.registry_keys.is_empty()).count();
+    println!("\n{alone} vendors have nothing outside the plugin folder.");
+    println!("{} plugins need the Microsoft Visual C++ runtime.", inventory.need_vc_runtime.len());
+    print_list("Licence managers to install again and sign in to", &inventory.licence_managers);
+    let missing: Vec<String> =
+        inventory.missing_libraries.iter().map(|(plugin, dll)| format!("{plugin}: {dll}")).collect();
+    print_list("Libraries not found on this computer", &missing);
+    print_list("Not readable", &inventory.errors);
+}
+
+fn display(paths: &[PathBuf]) -> Vec<String> {
+    paths.iter().map(|path| path.display().to_string()).collect()
+}
+
+fn print_list(title: &str, lines: &[String]) {
+    if !lines.is_empty() {
+        println!("{title}:");
+        lines.iter().for_each(|line| println!("  {line}"));
+    }
+}

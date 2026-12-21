@@ -1,5 +1,14 @@
-vst3-list*.exe
+# build output: executables are published in the GitHub releases, never committed
+/target/
+/dist/
+*.exe
+
+# lists made by the program
+VST3_List.*
+VST3_ByVendor.csv
 VST3_2Check.csv
-VST3_List.csv
-.vscode
-source/bin
+
+.vscode/
+.agents/board/
+.claude/settings.local.json
+.claude/worktrees/

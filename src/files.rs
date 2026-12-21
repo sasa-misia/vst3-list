@@ -1,0 +1,80 @@
+//! Small file system helpers shared by the scan, the inventory and the backup.
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// Everything found below a folder. Links are listed apart and never followed, so a loop or a link to
+/// another disk cannot make a visit endless.
+#[derive(Debug, Default)]
+pub struct Tree {
+    pub files: Vec<(PathBuf, u64)>,
+    pub links: Vec<PathBuf>,
+    pub errors: Vec<String>,
+}
+
+impl Tree {
+    pub fn size(&self) -> u64 {
+        self.files.iter().map(|(_, size)| size).sum()
+    }
+}
+
+pub fn tree(root: &Path) -> Tree {
+    let mut found = Tree::default();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(folder) = pending.pop() {
+        let entries = match fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(error) => {
+                found.errors.push(format!("{}: {error}", folder.display()));
+                continue;
+            }
+        };
+        for entry in entries {
+            match entry.and_then(|entry| Ok((entry.path(), entry.file_type()?, entry))) {
+                Ok((path, kind, _)) if kind.is_symlink() => found.links.push(path),
+                Ok((path, kind, _)) if kind.is_dir() => pending.push(path),
+                Ok((path, _, entry)) => match entry.metadata() {
+                    Ok(metadata) => found.files.push((path, metadata.len())),
+                    Err(error) => found.errors.push(format!("{}: {error}", path.display())),
+                },
+                Err(error) => found.errors.push(format!("{}: {error}", folder.display())),
+            }
+        }
+    }
+    found.files.sort();
+    found
+}
+
+/// Lower-case extension without the dot; empty when there is none.
+pub fn extension(path: &Path) -> String {
+    path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+pub fn file_name(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Hidden files macOS leaves on other disks.
+pub fn is_mac_leftover(path: &Path) -> bool {
+    let name = file_name(path);
+    name.starts_with("._") || name == ".DS_Store" || name == "__MACOSX"
+}
+
+pub fn read_limited(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    let size = fs::metadata(path)?.len();
+    if size > limit {
+        return Err(io::Error::other(format!("{size} bytes, more than the {limit} expected")));
+    }
+    fs::read(path)
+}
+
+pub fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1000.0 && unit + 1 < UNITS.len() {
+        value /= 1000.0;
+        unit += 1;
+    }
+    if unit == 0 { format!("{bytes} B") } else { format!("{value:.1} {}", UNITS[unit]) }
+}

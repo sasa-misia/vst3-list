@@ -1,0 +1,230 @@
+//! Window of vst3-list: the list of plugins, with search, and backup and restore on request.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+mod backup_page;
+mod job;
+mod list_page;
+mod restore_page;
+mod theme;
+
+use backup_page::BackupPage;
+use eframe::egui;
+use job::Job;
+use list_page::ListPage;
+use restore_page::RestorePage;
+use std::path::PathBuf;
+use std::sync::Arc;
+use vst3_list::dependencies::{self, Inventory};
+use vst3_list::export::{self, OutputFormat};
+use vst3_list::model::Scan;
+use vst3_list::places::{self, Places};
+use vst3_list::{backup, restore, scan};
+
+const TITLE: &str = "VST plugins";
+const WINDOW_SIZE: [f32; 2] = [1100.0, 740.0];
+const MIN_WINDOW_SIZE: [f32; 2] = [720.0, 480.0];
+const MARGIN: i8 = 24;
+
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(TITLE)
+            .with_inner_size(WINDOW_SIZE)
+            .with_min_inner_size(MIN_WINDOW_SIZE),
+        ..Default::default()
+    };
+    // folders given as arguments replace the standard ones
+    let folders: Vec<PathBuf> =
+        std::env::args_os().skip(1).map(PathBuf::from).filter(|path| path.is_dir()).collect();
+    eframe::run_native(
+        TITLE,
+        options,
+        Box::new(|creation| {
+            theme::apply(&creation.egui_ctx);
+            let folders = if folders.is_empty() { places::default_plugin_folders() } else { folders };
+            Ok(Box::new(App::new(&creation.egui_ctx, folders)))
+        }),
+    )
+}
+
+/// What a finished operation brings back.
+pub enum Done {
+    Scanned(anyhow::Result<Scan>),
+    Inventoried(Inventory),
+    BackedUp(anyhow::Result<backup::Manifest>, PathBuf),
+    RestorePlanned(anyhow::Result<restore::Plan>, PathBuf),
+    Restored(restore::Report),
+}
+
+/// What a page asks the window to do.
+pub enum Request {
+    ShowList,
+    Look(Vec<PathBuf>),
+    Save(OutputFormat),
+    Inventory,
+    BackUp { to: PathBuf, plan: Box<dyn FnOnce(&Places) -> backup::Plan + Send> },
+    PlanRestore(PathBuf),
+    Restore(restore::Plan, PathBuf),
+}
+
+enum Page {
+    List,
+    Backup(BackupPage),
+    Restore(RestorePage),
+}
+
+struct App {
+    places: Arc<Places>,
+    scan: Arc<Scan>,
+    list: ListPage,
+    page: Page,
+    job: Option<Job<Done>>,
+    /// Result of the last operation, good or bad.
+    message: Option<Result<String, String>>,
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.collect_result();
+        let frame = egui::Frame::central_panel(ui.style()).inner_margin(MARGIN);
+        let request = egui::CentralPanel::default().frame(frame).show(ui, |ui| self.contents(ui)).inner;
+        if let Some(request) = request {
+            self.handle(&ctx, request);
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(job) = &self.job {
+            job.stop();
+        }
+    }
+}
+
+impl App {
+    fn new(ctx: &egui::Context, folders: Vec<PathBuf>) -> Self {
+        let mut app = Self {
+            places: Arc::new(Places::detect(&folders)),
+            scan: Arc::default(),
+            list: ListPage::default(),
+            page: Page::List,
+            job: None,
+            message: None,
+        };
+        app.look(ctx, folders);
+        app
+    }
+
+    fn contents(&mut self, ui: &mut egui::Ui) -> Option<Request> {
+        if let Some(job) = &self.job {
+            ui.heading(TITLE);
+            theme::card(ui, |ui| job.show(ui));
+            return None;
+        }
+        let mut close = false;
+        if let Some(message) = &self.message {
+            theme::card(ui, |ui| {
+                match message {
+                    Ok(text) => _ = ui.label(text),
+                    Err(text) => theme::error(ui, text),
+                }
+                close = ui.button("Close").clicked();
+            });
+        }
+        if close {
+            self.message = None;
+        }
+        match &mut self.page {
+            Page::List => self.list.show(ui, &self.scan),
+            Page::Backup(page) => page.show(ui),
+            Page::Restore(page) => page.show(ui),
+        }
+    }
+
+    fn look(&mut self, ctx: &egui::Context, folders: Vec<PathBuf>) {
+        self.places = Arc::new(Places::detect(&folders));
+        self.job = Some(Job::start(ctx, "Reading the plugins…", false, move |_, step| {
+            let step = |done, total| step(done as u64, total as u64);
+            Done::Scanned(scan::scan(&folders, &scan::Progress { step: &step }))
+        }));
+    }
+
+    fn handle(&mut self, ctx: &egui::Context, request: Request) {
+        self.message = None;
+        let places = self.places.clone();
+        match request {
+            Request::ShowList => self.page = Page::List,
+            Request::Look(folders) => self.look(ctx, folders),
+            Request::Save(format) => self.save(format),
+            Request::Inventory => {
+                let scan = self.scan.clone();
+                self.job =
+                    Some(Job::start(ctx, "Looking for the data of each plugin…", false, move |_, _| {
+                        Done::Inventoried(dependencies::inventory(&scan, &places))
+                    }));
+            }
+            Request::BackUp { to, plan } => {
+                self.job = Some(Job::start(ctx, "Copying and checking…", true, move |cancelled, step| {
+                    let control = backup::Control { cancelled, step };
+                    Done::BackedUp(backup::run(plan(&places), &to, &control), to)
+                }));
+            }
+            Request::PlanRestore(from) => {
+                self.job = Some(Job::start(ctx, "Reading the backup…", false, move |_, _| {
+                    Done::RestorePlanned(
+                        restore::load(&from).map(|manifest| restore::plan(manifest, &places)),
+                        from,
+                    )
+                }));
+            }
+            Request::Restore(plan, from) => {
+                self.job = Some(Job::start(ctx, "Copying and checking…", true, move |cancelled, step| {
+                    Done::Restored(restore::run(plan, &from, &places, &backup::Control { cancelled, step }))
+                }));
+            }
+        }
+    }
+
+    fn save(&mut self, format: OutputFormat) {
+        let Some(folder) = rfd::FileDialog::new().set_title("Where to save the list").pick_folder() else {
+            return;
+        };
+        self.message = Some(match export::write(&self.scan, &folder, &[format]) {
+            Ok(files) => {
+                let names: Vec<String> = files.iter().map(|path| path.display().to_string()).collect();
+                Ok(format!("Saved: {}", names.join(", ")))
+            }
+            Err(error) => Err(format!("{error:#}")),
+        });
+    }
+
+    fn collect_result(&mut self) {
+        let Some(result) = self.job.as_ref().and_then(Job::poll) else { return };
+        self.job = None;
+        let failed = |error: anyhow::Error| Some(Err(format!("{error:#}")));
+        match result {
+            Ok(Done::Scanned(Ok(scan))) => {
+                self.scan = Arc::new(scan);
+                self.list = ListPage::default();
+                self.page = Page::List;
+            }
+            Ok(Done::Inventoried(inventory)) => self.page = Page::Backup(BackupPage::new(inventory)),
+            Ok(Done::BackedUp(Ok(manifest), to)) => {
+                self.page = Page::List;
+                self.message = Some(backup_page::result(&manifest, &to));
+            }
+            Ok(Done::RestorePlanned(Ok(plan), from)) => {
+                self.page = Page::Restore(RestorePage::new(plan, from))
+            }
+            Ok(Done::Restored(report)) => {
+                self.page = Page::List;
+                self.message = Some(restore_page::result(&report));
+            }
+            Ok(
+                Done::Scanned(Err(error))
+                | Done::BackedUp(Err(error), _)
+                | Done::RestorePlanned(Err(error), _),
+            ) => self.message = failed(error),
+            Err(error) => self.message = Some(Err(error)),
+        }
+    }
+}

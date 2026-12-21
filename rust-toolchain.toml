@@ -1,0 +1,4 @@
+# The compiler version of every computer and of the pipeline: rustup installs it by itself.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]

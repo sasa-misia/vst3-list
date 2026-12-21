@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>VST plugins</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#e4e6eb, #30343c); --soft: light-dark(#6b7280, #9aa1ad);
+    --back: light-dark(#ffffff, #17191d); --panel: light-dark(#f5f6f8, #20232a); --accent: light-dark(#2f5fd0, #8ab0ff); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: var(--back); }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 20px 24px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 12px 0 0; }
+  input { flex: 1 1 240px; max-width: 420px; padding: 9px 12px; font: inherit; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  nav { display: flex; gap: 4px; }
+  nav button { font: inherit; padding: 8px 14px; border: 0; border-radius: 8px; background: none; color: var(--soft); cursor: pointer; }
+  nav button[aria-pressed=true] { background: var(--panel); color: var(--accent); font-weight: 600; }
+  #count { color: var(--soft); }
+  section { overflow: auto; height: calc(100vh - 84px); padding: 0 24px 24px; }
+  table { border-collapse: collapse; min-width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 18px 8px 0; border-bottom: 1px solid var(--line); }
+  tbody tr:hover { background: var(--panel); }
+  /* the main list keeps one line per plugin: a click on it shows the long texts */
+  section[data-title=Plugins] table { width: max-content; }
+  section[data-title=Plugins] td { max-width: 40ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  section[data-title=Plugins] tr.open td { white-space: normal; overflow-wrap: anywhere; }
+  th { position: sticky; top: 0; background: var(--back); white-space: nowrap; cursor: pointer; color: var(--soft); font-weight: 600; }
+  th[aria-sort=ascending]::after { content: " \2191"; }
+  th[aria-sort=descending]::after { content: " \2193"; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>VST plugins</h1>
+  <input id="search" type="search" placeholder="Search by name, vendor, type&hellip;" aria-label="Search" autofocus>
+  <nav></nav>
+  <span id="count" role="status"></span>
+</header>
+<!--SECTIONS-->
+<script>
+  const sections = [...document.querySelectorAll('section')];
+  const nav = document.querySelector('nav'), search = document.getElementById('search');
+  let current = sections[0];
+
+  function refresh() {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const row of current.querySelectorAll('tbody tr')) {
+      const text = row.textContent.toLowerCase();
+      row.hidden = !words.every(word => text.includes(word));
+      shown += !row.hidden;
+    }
+    document.getElementById('count').textContent = shown + ' rows';
+  }
+
+  function select(section) {
+    current = section;
+    sections.forEach((other, i) => {
+      other.hidden = other !== section;
+      nav.children[i].setAttribute('aria-pressed', other === section);
+    });
+    refresh();
+  }
+
+  sections[0].querySelector('tbody').onclick = event => {
+    // a selection made to copy some text is not a click
+    if (getSelection().isCollapsed) event.target.closest('tr')?.classList.toggle('open');
+  };
+
+  for (const section of sections) {
+    const button = document.createElement('button');
+    button.textContent = section.dataset.title;
+    button.onclick = () => select(section);
+    nav.append(button);
+    const body = section.querySelector('tbody');
+    section.querySelectorAll('th').forEach((header, column) => {
+      header.tabIndex = 0;
+      const sort = () => {
+        const down = header.getAttribute('aria-sort') === 'ascending';
+        section.querySelectorAll('th').forEach(other => other.removeAttribute('aria-sort'));
+        header.setAttribute('aria-sort', down ? 'descending' : 'ascending');
+        const text = row => row.cells[column].textContent;
+        const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+        const rows = [...body.rows].sort((a, b) => order.compare(text(a), text(b)) * (down ? -1 : 1));
+        body.append(...rows);
+      };
+      header.onclick = sort;
+      header.onkeydown = event => { if (event.key === 'Enter') sort(); };
+    });
+  }
+  search.oninput = refresh;
+  select(sections[0]);
+</script>
+</body>
+</html>
