@@ -40,7 +40,6 @@ jobs:
       matrix:
         include:
           - { system: windows-x64, os: windows-latest }
-          # not macOS: GitHub often has no Mac free, and one missing build would stop them all
           # the oldest Ubuntu available, so that the window also starts on older distributions
           - { system: linux-x64, os: ubuntu-22.04 }
           - { system: linux-arm64, os: ubuntu-22.04-arm }
@@ -78,3 +77,29 @@ jobs:
         run: |
           bash scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
+
+  # after the release and apart from it: GitHub often has no Mac free, and that must not stop the others.
+  # When no Mac was found, "Re-run failed jobs" on the page of this run tries again
+  macos:
+    needs: publish
+    runs-on: macos-latest
+    permissions:
+      contents: write # adds the files to the release
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/package.sh macos
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=$(cd dist && ls ./*-macos.tar.gz)
+          file=${file#./}
+          gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS --dir sums
+          grep -v -- '-macos.tar.gz$' sums/SHA256SUMS > dist/SHA256SUMS
+          (cd dist && shasum -a 256 "$file" >> SHA256SUMS)
+          gh release upload "$GITHUB_REF_NAME" "dist/$file#$file (not tested on a Mac)" --clobber
+          gh release upload "$GITHUB_REF_NAME" dist/SHA256SUMS --clobber

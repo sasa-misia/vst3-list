@@ -7,7 +7,8 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 ## [2.1.0] - 2026-12-21
 
 The first published files of version 2: everything new is under
-[2.0.0](https://github.com/sasa-misia/vst3-list/blob/main/CHANGELOG.md). The macOS files will be added later.
+[2.0.0](https://github.com/sasa-misia/vst3-list/blob/main/CHANGELOG.md). The macOS files are added after the others and have not
+been tried on a Mac.
 
 ### Changed
 
