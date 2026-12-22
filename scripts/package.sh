@@ -8,8 +8,14 @@ system=${1:?usage: scripts/package.sh windows-x64|linux-x64|linux-arm64|macos}
 name=$(sed -n 's/^name = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 target_dir=${CARGO_TARGET_DIR:-target}
+mkdir -p "$target_dir"
+target_dir=$(cd "$target_dir" && pwd)
 label="$version-$system"
 mkdir -p dist
+
+# the licences of the crates and of the fonts inside the programs must go with them
+notices=THIRD_PARTY_LICENSES.txt
+python3 scripts/licenses.py "$target_dir/$notices"
 
 build() { # target, program
     rustup target add "$1"
@@ -18,7 +24,7 @@ build() { # target, program
 
 # one archive, because a file downloaded alone loses the permission to run
 archive() { # programs
-    tar -czf "dist/$name-$label.tar.gz" "$@"
+    tar -czf "dist/$name-$label.tar.gz" "$@" -C "$target_dir" "$notices"
 }
 
 case "$system" in
@@ -35,6 +41,7 @@ case "$system" in
             build "$target" "$program"
             cp "$target_dir/$target/release/$program.exe" "dist/$program-$label.exe"
         done
+        cp "$target_dir/$notices" dist/
         ;;
     linux-x64 | linux-arm64)
         machine=x86_64
@@ -42,8 +49,8 @@ case "$system" in
         # the command works on every distribution; the window needs the graphics libraries of the desktop
         build "$machine-unknown-linux-musl" "$name"
         build "$machine-unknown-linux-gnu" "$name-gui"
-        archive -C "$PWD/$target_dir/$machine-unknown-linux-musl/release" "$name" \
-            -C "$PWD/$target_dir/$machine-unknown-linux-gnu/release" "$name-gui"
+        archive -C "$target_dir/$machine-unknown-linux-musl/release" "$name" \
+            -C "$target_dir/$machine-unknown-linux-gnu/release" "$name-gui"
         ;;
     macos)
         folder=$(mktemp -d)

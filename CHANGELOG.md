@@ -7,6 +7,7 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 ### Added
 
 - MIT licence.
+- `THIRD_PARTY_LICENSES.txt` in every release: the licences of the Rust crates and fonts inside the programs.
 
 ## [2.1.0] - 2026-12-21
 

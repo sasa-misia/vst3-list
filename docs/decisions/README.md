@@ -8,3 +8,4 @@ old one "Superseded by NNNN".
 | #                                | Decision                                                                 | Status   |
 | -------------------------------- | ------------------------------------------------------------------------ | -------- |
 | [0001](0001-agentic-workflow.md) | Agentic workflow: AGENTS.md as single source, pillars, parallel sessions | Accepted |
+| [0002](0002-third-party-licences.md) | Licences of the crates: our own script instead of `cargo-about`         | Accepted |
