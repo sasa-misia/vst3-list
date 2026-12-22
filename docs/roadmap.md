@@ -7,7 +7,7 @@ What remains, in priority order, with enough context to pick each item up. Decis
 
 Where the work stands, to pick it up later (≤ 30 lines; history goes to `CHANGELOG.md`):
 
-- Version 2.1.0 is released: list, window, inventory, backup, restore. It writes the lists next to the program.
+- Version 2.1.1 is released: list, window, inventory, backup, restore. It writes the lists next to the program.
 
 ## Backlog
 
