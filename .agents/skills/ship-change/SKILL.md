@@ -9,7 +9,7 @@ The rules behind these steps: [docs/agents/process.md](../../../docs/agents/proc
 
 ## 1. Before committing
 
-1. Run `bash scripts/check.sh` until it passes, judged by its own exit status (never through a
+1. Run the check that the change needs (`AGENTS.md`, "Commands") until it passes, judged by its own exit status (never through a
    pipe such as `| grep`, whose status is the filter's).
 2. Run the `change-reviewer` agent on the diff; fix CRITICAL and HIGH findings.
 3. If the change is visible to users, use it for real: rebuild or restart what does not reload

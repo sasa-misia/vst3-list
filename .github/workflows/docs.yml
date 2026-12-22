@@ -1,0 +1,19 @@
+# Manuals and agent files: links, sizes, generated copies. It takes seconds.
+name: docs
+
+on:
+  pull_request:
+    paths: ["**.md"]
+  push:
+    branches: [main]
+    paths: ["**.md"]
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/agents.py check
