@@ -19,6 +19,7 @@ Add a row whenever a shared building block appears.
 | A new column of the list | `COLUMNS` in `src/export/mod.rs` |
 | Progress and stop in the window | `gui/job.rs` |
 | Colours, buttons, cards | `gui/theme.rs` (same file as in wav2flac-samples-converter: change both) |
+| Licences of the crates | `scripts/licenses.py` (same file as in wav2flac: change both) |
 
 ## Hot spots (touched by most changes)
 
