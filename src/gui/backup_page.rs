@@ -131,9 +131,16 @@ fn row(ui: &mut egui::Ui, vendor: &Vendor, chosen: &mut [bool], libraries: &[Pat
     ui.horizontal_top(|ui| {
         let mut all = !chosen.contains(&false);
         let only_some = !all && chosen.contains(&true);
-        if ui.add(egui::Checkbox::without_text(&mut all).indeterminate(only_some)).changed() {
-            chosen.fill(all);
-        }
+        // as high as the title next to it: the row starts from the top, because an opened title goes on below
+        let title_height =
+            ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y;
+        let room = egui::Vec2::new(ui.spacing().interact_size.y, title_height);
+        ui.allocate_ui_with_layout(room, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_height(title_height);
+            if ui.add(egui::Checkbox::without_text(&mut all).indeterminate(only_some)).changed() {
+                chosen.fill(all);
+            }
+        });
         let plugins = counted(vendor.plugins.len(), "plugin");
         let title = format!("{}   {plugins}, {}", vendor.name, human_size(vendor.data_size()));
         ui.collapsing(title, |ui| {
@@ -183,5 +190,90 @@ pub fn result(manifest: &Manifest, to: &Path) -> Result<String, String> {
     match manifest.failed {
         0 => Ok(text),
         failed => Err(format!("The backup is not complete: {} not copied. {text}", counted(failed, "file"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, Theme, Vec2};
+
+    /// Draws the page once, after these events: the texts and the small squares, each with its place.
+    fn draw(
+        ctx: &egui::Context,
+        page: &mut BackupPage,
+        size: Vec2,
+        events: Vec<Event>,
+    ) -> (Texts, Vec<Rect>) {
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, size));
+        let output = ctx.run_ui(RawInput { screen_rect, events, ..RawInput::default() }, |ui| {
+            page.show(ui);
+        });
+        let (mut texts, mut boxes) = (Vec::new(), Vec::new());
+        for clipped in &output.shapes {
+            collect(&clipped.shape, &mut texts, &mut boxes);
+        }
+        output.drop_without_applying_deltas();
+        (texts, boxes)
+    }
+
+    type Texts = Vec<(String, Rect)>;
+
+    fn collect(shape: &Shape, texts: &mut Texts, boxes: &mut Vec<Rect>) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, texts, boxes)),
+            Shape::Text(text) => {
+                texts.push((text.galley.text().into(), text.galley.rect.translate(text.pos.to_vec2())));
+            }
+            Shape::Rect(shape) if shape.rect.width() < 20.0 && shape.rect.width() == shape.rect.height() => {
+                boxes.push(shape.rect);
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn every_box_is_level_with_its_name() {
+        const NAMES: [&str; 3] = ["Acme   2 plugins", "Synth", "Include the folders"];
+        for (theme, size) in
+            [Theme::Light, Theme::Dark].into_iter().zip([Vec2::new(1100.0, 740.0), Vec2::new(720.0, 480.0)])
+        {
+            let ctx = egui::Context::default();
+            theme::apply(&ctx);
+            ctx.set_theme(theme);
+            let mut vendor = Vendor::default();
+            vendor.name = "Acme".into();
+            vendor.plugins = vec!["Synth".into(), "Echo".into()];
+            vendor.own_paths = vec!["Synth.vst3".into(), "Echo.vst3".into()];
+            let mut page = BackupPage::new(Inventory { vendors: vec![vendor], ..Inventory::default() });
+            let place = |texts: &Texts, name: &str| {
+                texts.iter().find(|(text, _)| text.starts_with(name)).map(|(_, place)| *place)
+            };
+            draw(&ctx, &mut page, size, Vec::new());
+            let (texts, _) = draw(&ctx, &mut page, size, Vec::new());
+            // opens the vendor
+            let pos = place(&texts, NAMES[0]).unwrap().center();
+            let click = |pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            for events in [vec![Event::PointerMoved(pos)], vec![click(true)], vec![click(false)]] {
+                draw(&ctx, &mut page, size, events);
+            }
+            ctx.all_styles_mut(|style| style.animation_time = 0.0);
+            draw(&ctx, &mut page, size, Vec::new());
+            let (texts, boxes) = draw(&ctx, &mut page, size, Vec::new());
+            for name in NAMES {
+                let text = place(&texts, name).unwrap_or_else(|| panic!("{name} is not drawn"));
+                let left = boxes.iter().filter(|square| square.right() <= text.left());
+                let same_row = left.filter(|square| square.y_range().intersects(text.y_range()));
+                let nearest = same_row.max_by(|a, b| a.right().total_cmp(&b.right()));
+                let square = nearest.unwrap_or_else(|| panic!("{name} has no box"));
+                let apart = (square.center().y - text.center().y).abs();
+                assert!(apart <= 1.0, "{theme:?}, {name}: {apart} points apart");
+            }
+        }
     }
 }

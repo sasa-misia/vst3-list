@@ -4,6 +4,10 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+### Fixed
+
+- On the backup page the box of each vendor is level with its name.
+
 ## [2.2.0] - 2026-12-29
 
 **Moving plugins to another computer is experimental**: backup and restore were tried only on test folders, never with a
