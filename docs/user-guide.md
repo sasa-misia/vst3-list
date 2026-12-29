@@ -22,7 +22,8 @@ By default, the folders fixed by the VST3 format:
 | Linux | `/usr/lib/vst3`, `/usr/local/lib/vst3`, `~/.vst3` |
 
 Choose another one with *More* → *Choose another folder*, or `--folder PATH` (repeat it for more). VST2 plugins
-(`.dll`) in the chosen folders are recognised too.
+(`.dll`) in the chosen folders are recognised too. The window also accepts folders when it starts:
+`vst3-list-gui PATH…`.
 
 ## The list
 

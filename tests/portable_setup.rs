@@ -104,6 +104,31 @@ fn copies_of_the_same_plugin_are_reported() {
 }
 
 #[test]
+fn a_folder_given_twice_or_inside_another_is_read_once() {
+    let computer = furnished();
+    let (all, inside) = (computer.path("Plugins"), computer.path("Plugins/Acme"));
+    for roots in [vec![all.clone(), all.clone()], vec![all.clone(), inside.clone()], vec![inside, all]] {
+        let scan = scan::scan(&roots, &scan::Progress { step: &|_, _| {} }).unwrap();
+        assert_eq!((scan.plugins.len(), scan.extra_files.len()), (2, 1), "{roots:?}");
+        // the backup copies the whole vendor folder only when it knows it
+        assert!(scan.plugins.iter().all(|plugin| plugin.vendor_folder == "Acme"), "{roots:?}");
+        let is_copy = |issue: &Issue| matches!(issue, Issue::Duplicate(_));
+        assert!(!scan.plugins.iter().any(|plugin| plugin.issues.iter().any(is_copy)), "{roots:?}");
+    }
+}
+
+#[test]
+fn a_wrong_folder_is_told_apart_from_a_missing_one() {
+    let computer = furnished();
+    let error = |relative: &str| {
+        let roots = [computer.path(relative)];
+        scan::scan(&roots, &scan::Progress { step: &|_, _| {} }).unwrap_err().to_string()
+    };
+    assert!(error("Nowhere").starts_with("This folder does not exist"));
+    assert!(error("Plugins/Acme/manual.pdf").starts_with("This is a file, not a folder"));
+}
+
+#[test]
 fn every_format_is_written() {
     let out = tempfile::tempdir().unwrap();
     let formats = [OutputFormat::Xlsx, OutputFormat::Html, OutputFormat::Csv, OutputFormat::Json];
@@ -153,6 +178,18 @@ fn a_damaged_or_edited_backup_is_refused() {
     fs::write(&path, text).unwrap();
     let plan = restore::plan(restore::load(package.path()).unwrap(), &new.places);
     assert_eq!(plan.refused.len(), 1);
+}
+
+#[test]
+fn a_backup_never_goes_into_a_folder_being_copied() {
+    let computer = furnished();
+    let inventory = dependencies::inventory(&computer.scan(), &computer.places);
+    // the same folder, written in another way
+    let package = computer.path("Plugins/../Plugins/Acme");
+    let plan = backup::plan(&inventory.vendors.iter().collect::<Vec<_>>(), &computer.places, false);
+    let error = backup::run(plan, &package, &control(&AtomicBool::new(false))).unwrap_err();
+    assert!(error.to_string().contains("being copied"), "{error}");
+    assert!(!package.join(backup::MANIFEST_NAME).exists());
 }
 
 /// Backs up one vendor only.

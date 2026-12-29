@@ -4,10 +4,29 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- The window says why the list is empty, and how many plugins the search and the filter leave ("3 of 72").
+
 ### Changed
 
 - New icon, a hand-drawn plug. The window shows it too, instead of a default one, and so should the macOS app
   (not tried on a Mac).
+- In the lists, names and versions are ordered by the value of their numbers: 1.9 comes before 1.10.
+
+### Fixed
+
+- A folder given twice, or inside another one, is read once: its plugins no longer look like copies of themselves.
+- A backup is refused also when its folder is one being copied but written in another way, or reached through a link.
+- In the terminal, the list is written also when another program reads only the first lines (`vst3-list | head`).
+- The lists contain complete paths also when `--folder` is a relative one.
+- The window reports a wrong folder given when it starts, instead of silently reading the standard ones.
+- *Look again* after a folder that could not be read tries that folder again, instead of showing an empty list.
+- With the light theme the search field is visible and the chosen filter readable; errors are easier to read in both
+  themes.
+- In a small window the last columns of the list can be reached, and the filters fit.
+- The details of a plugin start with notes and path, and disappear when the search hides that plugin.
+- "1 plugin" and "1 file" instead of "1 plugins" and "1 files".
 
 ## [2.1.1] - 2026-12-22
 

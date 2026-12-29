@@ -13,6 +13,10 @@ pub const MAX_PE_IMPORT_BYTES: usize = 1 << 20;
 /// Longest text that Excel accepts in a cell is 32767 characters.
 pub const MAX_CELL_CHARACTERS: usize = 32_000;
 
+/// Beginning of a name or version that decides its place in the list: real ones are far shorter, and a
+/// damaged file may declare millions of characters.
+pub const MAX_SORTED_CHARACTERS: usize = 200;
+
 /// Shortest name compared by "contains": shorter ones ("SSL", "Air") match by accident.
 pub const MIN_FUZZY_NAME_LENGTH: usize = 5;
 

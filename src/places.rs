@@ -155,10 +155,27 @@ fn standard_plugin_places() -> Vec<Place> {
 }
 
 /// The standard folders that exist here; when none does, the first, so the error names it.
-pub fn default_plugin_folders() -> Vec<PathBuf> {
+fn default_plugin_folders() -> Vec<PathBuf> {
     let standard: Vec<PathBuf> = standard_plugin_places().into_iter().map(|place| place.path).collect();
     let existing: Vec<PathBuf> = standard.iter().filter(|path| path.is_dir()).cloned().collect();
     if existing.is_empty() { standard.into_iter().take(1).collect() } else { existing }
+}
+
+/// The folders to read, each once: the chosen ones, or the standard ones when none was chosen. Always
+/// complete paths, so that a list says where a plugin is wherever the program was started from.
+pub fn plugin_folders(chosen: Vec<PathBuf>) -> Vec<PathBuf> {
+    if chosen.is_empty() {
+        return default_plugin_folders();
+    }
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for folder in chosen {
+        // only an empty path cannot be completed: the scan will say that it does not exist
+        let folder = std::path::absolute(&folder).unwrap_or(folder);
+        if !folders.iter().any(|known| same_path(known, &folder)) {
+            folders.push(folder);
+        }
+    }
+    folders
 }
 
 fn environment(variable: &str, fallback: &str) -> PathBuf {
@@ -215,6 +232,13 @@ mod tests {
         assert_eq!(portable.relative, "Arturia/Pigments.vst3");
         assert_eq!(places().to_local(&portable), Some("/data/vst3/Arturia/Pigments.vst3".into()));
         assert_eq!(places().to_portable(Path::new("/elsewhere/x")), None);
+    }
+
+    #[test]
+    fn chosen_folders_become_complete_paths_without_repetitions() {
+        let folders = plugin_folders(vec!["mine".into(), "./mine".into()]);
+        assert_eq!(folders, [std::env::current_dir().unwrap().join("mine")]);
+        assert!(!plugin_folders(Vec::new()).is_empty());
     }
 
     #[test]

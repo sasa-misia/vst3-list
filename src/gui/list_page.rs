@@ -5,14 +5,20 @@ use egui_extras::{Column, TableBuilder};
 use vst3_list::export::OutputFormat;
 use vst3_list::files::human_size;
 use vst3_list::model::{Issue, Kind, Plugin, Scan};
+use vst3_list::names::sort_key;
 
 const ROW_HEIGHT: f32 = 30.0;
 const DETAILS_HEIGHT: f32 = 190.0;
+/// Width of the search, and the most it takes of a small window so that the filters fit too.
+const SEARCH_WIDTH: f32 = 300.0;
+const SEARCH_SHARE: f32 = 0.35;
+/// Above the text of an empty list.
+const EMPTY_SPACE: f32 = 60.0;
 
-type SortKey = fn(&Plugin) -> String;
-const COLUMNS: &[(&str, f32, SortKey)] = &[
-    ("Plugin", 240.0, |p| p.name.to_lowercase()),
-    ("Vendor", 190.0, |p| p.vendor.to_lowercase()),
+type Value = fn(&Plugin) -> String;
+const COLUMNS: &[(&str, f32, Value)] = &[
+    ("Plugin", 240.0, |p| p.name.clone()),
+    ("Vendor", 190.0, |p| p.vendor.clone()),
     ("Version", 90.0, |p| p.version.clone().unwrap_or_default()),
     ("Type", 90.0, |p| p.kind.label().into()),
     ("Format", 110.0, |p| p.format.label().into()),
@@ -49,26 +55,68 @@ impl ListPage {
         let request = ui
             .horizontal(|ui| {
                 ui.heading("VST plugins");
-                theme::weak(ui, format!("{}", scan.plugins.len()));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| menu(ui, scan)).inner
+                let (total, shown) = (scan.plugins.len(), self.rows.as_ref().map(Vec::len));
+                theme::weak(
+                    ui,
+                    shown
+                        .filter(|shown| *shown < total)
+                        .map_or(total.to_string(), |shown| format!("{shown} of {total}")),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), menu).inner
             })
             .inner;
         ui.add_space(4.0);
         if self.filters(ui, scan) {
             self.rows = None;
+            // the number near the title is already drawn
+            ui.ctx().request_repaint();
         }
         let rows = self.rows.take().unwrap_or_else(|| self.select(scan));
         for error in &scan.errors {
             theme::error(ui, format!("Folder not read: {error}"));
         }
-        let details = if self.chosen.is_some() { DETAILS_HEIGHT } else { 0.0 };
+        if rows.is_empty() {
+            let reset = self.nothing_to_show(ui, scan);
+            self.rows = (!reset).then_some(rows);
+            return request;
+        }
+        // the details of a plugin that the search hides would look like those of the list
+        let chosen = self.chosen.filter(|index| rows.contains(index));
+        let details = if chosen.is_some() { DETAILS_HEIGHT } else { 0.0 };
         let height = (ui.available_height() - details).max(ROW_HEIGHT * 3.0);
-        let changed = self.table(ui, scan, &rows, height);
+        // in a small window the last columns are reached by scrolling
+        let changed = egui::ScrollArea::horizontal().show(ui, |ui| self.table(ui, scan, &rows, height)).inner;
         self.rows = (!changed).then_some(rows);
-        if let Some(plugin) = self.chosen.and_then(|index| scan.plugins.get(index)) {
+        if let Some(plugin) = chosen.and_then(|index| scan.plugins.get(index)) {
             theme::card(ui, |ui| self::details(ui, plugin));
         }
         request
+    }
+
+    /// Says why the list is empty and what to do; `true` when search and filter were cleared.
+    fn nothing_to_show(&mut self, ui: &mut egui::Ui, scan: &Scan) -> bool {
+        ui.add_space(EMPTY_SPACE);
+        ui.vertical_centered(|ui| {
+            if !scan.plugins.is_empty() {
+                ui.label("No plugin matches the search and the filter.");
+                let reset = ui.button("Show all").clicked();
+                if reset {
+                    (self.search, self.filter) = (String::new(), Filter::All);
+                    ui.ctx().request_repaint();
+                }
+                return reset;
+            }
+            if !scan.errors.is_empty() {
+                ui.label("No VST plugins in what could be read.");
+                return false;
+            }
+            for root in &scan.roots {
+                ui.label(format!("No VST plugins in {}", root.display()));
+            }
+            theme::weak(ui, "Are your plugins in another folder? Choose it from More.");
+            false
+        })
+        .inner
     }
 
     fn filters(&mut self, ui: &mut egui::Ui, scan: &Scan) -> bool {
@@ -76,7 +124,7 @@ impl ListPage {
             let search = egui::TextEdit::singleline(&mut self.search)
                 .hint_text("Search by name, vendor, folder…")
                 .margin(egui::Margin::symmetric(12, 8))
-                .desired_width(300.0);
+                .desired_width(SEARCH_WIDTH.min(ui.available_width() * SEARCH_SHARE));
             let mut changed = ui.add(search).changed();
             let to_check = scan.plugins.iter().filter(|plugin| has_problem(plugin)).count();
             for (filter, text) in [
@@ -110,7 +158,7 @@ impl ListPage {
         let (column, ascending) = self.sort;
         // the name decides between plugins of the same vendor
         rows.sort_by_cached_key(|&index| {
-            (COLUMNS[column].2(&scan.plugins[index]), scan.plugins[index].name.to_lowercase())
+            (sort_key(&COLUMNS[column].2(&scan.plugins[index])), sort_key(&scan.plugins[index].name))
         });
         if !ascending {
             rows.reverse();
@@ -178,11 +226,11 @@ impl ListPage {
     }
 }
 
-fn menu(ui: &mut egui::Ui, scan: &Scan) -> Option<Request> {
+fn menu(ui: &mut egui::Ui) -> Option<Request> {
     let mut request = None;
     ui.menu_button("More", |ui| {
         if ui.button("Look again").clicked() {
-            request = Some(Request::Look(scan.roots.clone()));
+            request = Some(Request::LookAgain);
         }
         if ui.button("Choose another folder…").clicked() {
             request = rfd::FileDialog::new().pick_folder().map(|folder| Request::Look(vec![folder]));
@@ -227,16 +275,17 @@ fn details(ui: &mut egui::Ui, plugin: &Plugin) {
     egui::ScrollArea::vertical().max_height(DETAILS_HEIGHT - 60.0).auto_shrink(false).show(ui, |ui| {
         egui::Grid::new("details").num_columns(2).spacing([20.0, 6.0]).show(ui, |ui| {
             let vendor = format!("{}   (from: {})", plugin.vendor, plugin.vendor_source.label());
+            // what the table cuts comes first: the rest is reached by scrolling
             for (title, value) in [
                 ("Name", plugin.name.clone()),
                 ("Vendor", vendor),
+                ("Notes", plugin.issues_text()),
+                ("Path", plugin.path.display().to_string()),
                 ("Categories", plugin.categories.join(", ")),
                 ("Architecture", plugin.architectures.join(", ")),
                 ("Size", human_size(plugin.size)),
                 ("Also contains", plugin.also_contains.join(", ")),
                 ("Website", plugin.url.clone().unwrap_or_default()),
-                ("Notes", plugin.issues_text()),
-                ("Path", plugin.path.display().to_string()),
             ] {
                 if !value.is_empty() {
                     theme::weak(ui, title);

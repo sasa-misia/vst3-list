@@ -3,7 +3,7 @@ use crate::backup_page::list;
 use crate::{Request, theme};
 use eframe::egui;
 use std::path::PathBuf;
-use vst3_list::files::human_size;
+use vst3_list::files::{counted, human_size};
 use vst3_list::restore::{Plan, Report};
 
 const ERRORS_SHOWN: usize = 5;
@@ -26,9 +26,13 @@ impl RestorePage {
             "Files already on this computer are never replaced. Restore only backups made by you: plugins are programs.",
         );
         theme::card(ui, |ui| {
-            ui.label(format!("{} files to create, {}", plan.create.len(), human_size(plan.size())));
-            ui.label(format!("{} files already there", plan.already_there));
-            ui.label(format!("{} registry values", plan.registry.len()));
+            ui.label(format!(
+                "{} to create, {}",
+                counted(plan.create.len(), "file"),
+                human_size(plan.size())
+            ));
+            ui.label(format!("{} already there", counted(plan.already_there, "file")));
+            ui.label(counted(plan.registry.len(), "registry value"));
             let different: Vec<String> =
                 plan.different.iter().map(|path| path.display().to_string()).collect();
             list(ui, "Different on this computer, kept", &different);
@@ -58,10 +62,12 @@ impl RestorePage {
 }
 
 pub fn result(report: &Report) -> Result<String, String> {
-    let done = format!("{} files and {} registry values created.", report.files, report.registry_values);
+    let values = counted(report.registry_values, "registry value");
+    let done = format!("{} and {values} created.", counted(report.files, "file"));
     if report.errors.is_empty() {
         return Ok(format!("{done} Sign in to your plugins again where they ask."));
     }
     let first: Vec<&str> = report.errors.iter().take(ERRORS_SHOWN).map(String::as_str).collect();
-    Err(format!("{done} {} errors, starting with:\n{}", report.errors.len(), first.join("\n")))
+    let errors = counted(report.errors.len(), "error");
+    Err(format!("{done} {errors}, starting with:\n{}", first.join("\n")))
 }

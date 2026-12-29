@@ -12,6 +12,9 @@ Add a row whenever a shared building block appears.
 | Need | Use |
 | --- | --- |
 | Compare two names | `names::same`, `names::similar` |
+| Order names and versions | `names::sort_key` |
+| "1 file", "2 files" | `files::counted` |
+| The folders to read | `places::plugin_folders` |
 | Visit a folder | `files::tree` |
 | A path valid on another computer | `places::Places` |
 | Copy a file and check it | `backup::copy_checked` |

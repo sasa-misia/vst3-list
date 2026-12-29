@@ -153,8 +153,7 @@ pub struct Control<'a> {
 /// Copies the files, checking each copy. Running it again continues an interrupted backup, or adds other
 /// vendors to it.
 pub fn run(plan: Plan, package: &Path, control: &Control) -> Result<Manifest> {
-    let inside_source = plan.files.values().any(|(source, _)| source.starts_with(package));
-    ensure!(!inside_source, "The backup folder cannot be a folder being copied");
+    ensure!(!holds_a_source(&plan, package), "The backup folder cannot be a folder being copied");
     let has_earlier = package.join(MANIFEST_NAME).exists();
     let earlier = has_earlier.then(|| load(package)).transpose().context("Choose an empty folder")?;
     fs::create_dir_all(package).with_context(|| format!("Cannot create {}", package.display()))?;
@@ -213,6 +212,14 @@ pub fn run(plan: Plan, package: &Path, control: &Control) -> Result<Manifest> {
     };
     write().with_context(|| format!("Cannot write {}", path.display()))?;
     Ok(manifest)
+}
+
+/// Compares the real folders: the same one can be written in many ways, or reached through a link.
+fn holds_a_source(plan: &Plan, package: &Path) -> bool {
+    // a folder that does not exist yet holds nothing
+    let Ok(package) = fs::canonicalize(package) else { return false };
+    let folders: HashSet<&Path> = plan.files.values().filter_map(|(source, _)| source.parent()).collect();
+    folders.iter().any(|folder| fs::canonicalize(folder).is_ok_and(|real| real.starts_with(&package)))
 }
 
 fn save(portable: &PortablePath, source: &Path, package: &Path) -> Result<SavedFile> {

@@ -41,15 +41,13 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     // folders given as arguments replace the standard ones
-    let folders: Vec<PathBuf> =
-        std::env::args_os().skip(1).map(PathBuf::from).filter(|path| path.is_dir()).collect();
+    let folders: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     eframe::run_native(
         TITLE,
         options,
         Box::new(|creation| {
             theme::apply(&creation.egui_ctx);
-            let folders = if folders.is_empty() { places::default_plugin_folders() } else { folders };
-            Ok(Box::new(App::new(&creation.egui_ctx, folders)))
+            Ok(Box::new(App::new(&creation.egui_ctx, places::plugin_folders(folders))))
         }),
     )
 }
@@ -67,6 +65,7 @@ pub enum Done {
 pub enum Request {
     ShowList,
     Look(Vec<PathBuf>),
+    LookAgain,
     Save(OutputFormat),
     Inventory,
     BackUp { to: PathBuf, plan: Box<dyn FnOnce(&Places) -> backup::Plan + Send> },
@@ -81,6 +80,8 @@ enum Page {
 }
 
 struct App {
+    /// The last ones asked for, also when they could not be read.
+    folders: Vec<PathBuf>,
     places: Arc<Places>,
     scan: Arc<Scan>,
     list: ListPage,
@@ -111,6 +112,7 @@ impl eframe::App for App {
 impl App {
     fn new(ctx: &egui::Context, folders: Vec<PathBuf>) -> Self {
         let mut app = Self {
+            folders: Vec::new(),
             places: Arc::new(Places::detect(&folders)),
             scan: Arc::default(),
             list: ListPage::default(),
@@ -150,6 +152,7 @@ impl App {
 
     fn look(&mut self, ctx: &egui::Context, folders: Vec<PathBuf>) {
         self.places = Arc::new(Places::detect(&folders));
+        self.folders.clone_from(&folders);
         self.job = Some(Job::start(ctx, "Reading the plugins…", false, move |_, step| {
             let step = |done, total| step(done as u64, total as u64);
             Done::Scanned(scan::scan(&folders, &scan::Progress { step: &step }))
@@ -162,6 +165,7 @@ impl App {
         match request {
             Request::ShowList => self.page = Page::List,
             Request::Look(folders) => self.look(ctx, folders),
+            Request::LookAgain => self.look(ctx, self.folders.clone()),
             Request::Save(format) => self.save(format),
             Request::Inventory => {
                 let scan = self.scan.clone();
@@ -232,5 +236,16 @@ impl App {
             ) => self.message = failed(error),
             Err(error) => self.message = Some(Err(error)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ICON;
+
+    #[test]
+    fn the_icon_of_the_window_can_be_read() {
+        let icon = eframe::icon_data::from_png_bytes(ICON).unwrap();
+        assert_eq!(icon.width, icon.height);
     }
 }

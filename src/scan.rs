@@ -5,6 +5,7 @@ use crate::model::{ExtraFile, Format, Issue, Kind, Plugin, Scan, Source};
 use crate::{checks, names};
 use anyhow::{Result, ensure};
 use rayon::prelude::*;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -24,9 +25,13 @@ struct Candidate {
 pub fn scan(roots: &[PathBuf], progress: &Progress) -> Result<Scan> {
     let mut result = Scan { roots: roots.to_vec(), ..Scan::default() };
     let mut candidates = Vec::new();
+    let mut visited = HashSet::new();
     for root in roots {
-        ensure!(root.is_dir(), "This folder does not exist: {}", root.display());
-        collect(root, &mut result, &mut candidates);
+        ensure!(root.exists(), "This folder does not exist: {}", root.display());
+        ensure!(root.is_dir(), "This is a file, not a folder: {}", root.display());
+    }
+    for root in outer_first(roots) {
+        collect(root, &mut visited, &mut result, &mut candidates);
     }
     let (total, done) = (candidates.len(), AtomicUsize::new(0));
     let read: Vec<Option<Plugin>> = candidates
@@ -46,8 +51,8 @@ pub fn scan(roots: &[PathBuf], progress: &Progress) -> Result<Scan> {
             }),
         }
     }
-    result.plugins.sort_by_key(|plugin| {
-        (plugin.vendor.to_lowercase(), plugin.name.to_lowercase(), plugin.path.clone())
+    result.plugins.sort_by_cached_key(|plugin| {
+        (names::sort_key(&plugin.vendor), names::sort_key(&plugin.name), plugin.path.clone())
     });
     result.extra_files.sort_by(|a, b| a.path.cmp(&b.path));
     checks::mark_outside_vendor_folder(&mut result.plugins);
@@ -55,9 +60,26 @@ pub fn scan(roots: &[PathBuf], progress: &Progress) -> Result<Scan> {
     Ok(result)
 }
 
-fn collect(root: &Path, result: &mut Scan, candidates: &mut Vec<Candidate>) {
+/// When a folder is inside another, the outer one tells which vendor folder a plugin is in.
+fn outer_first(roots: &[PathBuf]) -> Vec<&PathBuf> {
+    let mut ordered: Vec<&PathBuf> = roots.iter().collect();
+    ordered.sort_by_cached_key(|root| real_path(root).components().count());
+    ordered
+}
+
+/// The path itself on the drives, some virtual or on the network, that cannot tell the real one.
+fn real_path(folder: &Path) -> PathBuf {
+    fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
+}
+
+/// `visited` holds the folders already read: one given twice, or inside another, must not make every plugin
+/// look like a copy of itself.
+fn collect(root: &Path, visited: &mut HashSet<PathBuf>, result: &mut Scan, candidates: &mut Vec<Candidate>) {
     let mut pending = vec![root.to_path_buf()];
     while let Some(folder) = pending.pop() {
+        if !visited.insert(real_path(&folder)) {
+            continue;
+        }
         let entries = match fs::read_dir(&folder) {
             Ok(entries) => entries,
             Err(error) => {

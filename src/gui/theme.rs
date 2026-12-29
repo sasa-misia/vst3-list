@@ -31,16 +31,34 @@ pub fn apply(ctx: &egui::Context) {
         // checkboxes, scroll bars and progress bars, which otherwise melt into the background
         style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(208, 213, 222);
         style.visuals.faint_bg_color = Color32::from_rgb(245, 246, 248);
-        style.visuals.override_text_color = Some(Color32::from_rgb(28, 31, 38));
+        text_color(style, Color32::from_rgb(28, 31, 38));
+        // the search would be white on white, and pure red is hard to read
+        style.visuals.text_edit_bg_color = Some(Color32::from_rgb(232, 235, 241));
+        style.visuals.error_fg_color = Color32::from_rgb(179, 38, 30);
         style.visuals.weak_text_color = Some(Color32::from_rgb(100, 107, 120));
     });
     ctx.style_mut_of(Theme::Dark, |style| {
         style.visuals.panel_fill = Color32::from_rgb(23, 25, 29);
         style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(78, 84, 97);
         style.visuals.faint_bg_color = Color32::from_rgb(33, 36, 43);
-        style.visuals.override_text_color = Some(Color32::from_rgb(230, 232, 236));
+        text_color(style, Color32::from_rgb(230, 232, 236));
+        style.visuals.error_fg_color = Color32::from_rgb(255, 180, 169);
         style.visuals.weak_text_color = Some(Color32::from_rgb(154, 161, 173));
     });
+}
+
+/// Not `override_text_color`, which would also win over the white text of what is selected.
+fn text_color(style: &mut egui::Style, color: Color32) {
+    let widgets = &mut style.visuals.widgets;
+    for widget in [
+        &mut widgets.noninteractive,
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+        &mut widgets.open,
+    ] {
+        widget.fg_stroke.color = color;
+    }
 }
 
 /// The one button that matters on the page.

@@ -4,7 +4,7 @@ use eframe::egui;
 use std::path::Path;
 use vst3_list::backup::{self, Manifest};
 use vst3_list::dependencies::{Inventory, Vendor};
-use vst3_list::files::human_size;
+use vst3_list::files::{counted, human_size};
 
 pub struct BackupPage {
     inventory: Inventory,
@@ -47,7 +47,10 @@ impl BackupPage {
                 request = dialog.pick_folder().map(|to| self.back_up(to));
             }
             let size: u64 = self.vendors().map(|vendor| self.size(vendor)).sum();
-            theme::weak(ui, format!("{count} vendors, {} of data plus the plugins", human_size(size)));
+            theme::weak(
+                ui,
+                format!("{}, {} of data plus the plugins", counted(count, "vendor"), human_size(size)),
+            );
         });
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             for (vendor, chosen) in self.inventory.vendors.iter().zip(&mut self.chosen) {
@@ -89,8 +92,8 @@ impl BackupPage {
 fn row(ui: &mut egui::Ui, vendor: &Vendor, chosen: &mut bool) {
     ui.horizontal_top(|ui| {
         ui.checkbox(chosen, "");
-        let title =
-            format!("{}   {} plugins, {}", vendor.name, vendor.plugins.len(), human_size(vendor.data_size()));
+        let plugins = counted(vendor.plugins.len(), "plugin");
+        let title = format!("{}   {plugins}, {}", vendor.name, human_size(vendor.data_size()));
         ui.collapsing(title, |ui| {
             theme::weak(ui, vendor.plugins.join(", "));
             for folder in &vendor.folders {
@@ -118,10 +121,10 @@ pub fn list(ui: &mut egui::Ui, title: &str, lines: &[String]) {
 }
 
 pub fn result(manifest: &Manifest, to: &Path) -> Result<String, String> {
-    let mut text = format!("{} files copied to {}.", manifest.files.len(), to.display());
+    let mut text = format!("{} copied to {}.", counted(manifest.files.len(), "file"), to.display());
     if !manifest.not_copied.is_empty() {
         text += &format!(
-            " {} things were left out: they are listed in {} under \"not_copied\".",
+            " Left out: {}. The list is in {} under \"not_copied\".",
             manifest.not_copied.len(),
             backup::MANIFEST_NAME
         );
@@ -129,6 +132,6 @@ pub fn result(manifest: &Manifest, to: &Path) -> Result<String, String> {
     text += " It may contain account data: keep it private.";
     match manifest.failed {
         0 => Ok(text),
-        failed => Err(format!("The backup is not complete: {failed} files could not be copied. {text}")),
+        failed => Err(format!("The backup is not complete: {} not copied. {text}", counted(failed, "file"))),
     }
 }

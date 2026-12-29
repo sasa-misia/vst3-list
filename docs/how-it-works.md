@@ -18,7 +18,7 @@ flowchart LR
 | `src/metadata/pe.rs` | Windows files: properties, exported functions, needed libraries, embedded categories |
 | `src/metadata/signature.rs` | Name in the digital signature |
 | `src/checks.rs` | Copies, 32-bit, wrong folder, missing metadata |
-| `src/names.rs` | When two names mean the same vendor |
+| `src/names.rs` | When two names mean the same vendor, and how names and versions are ordered |
 | `src/export/` | The files with the list, all from the same tables |
 | `src/places.rs` | Folders of the system, with names valid on every computer |
 | `src/dependencies.rs`, `src/registry.rs` | What a vendor keeps elsewhere |

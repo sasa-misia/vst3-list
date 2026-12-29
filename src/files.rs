@@ -68,6 +68,11 @@ pub fn read_limited(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     fs::read(path)
 }
 
+/// "1 plugin", "2 plugins": for the words whose plural only adds an "s".
+pub fn counted(count: usize, noun: &str) -> String {
+    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
+}
+
 pub fn human_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
     let mut value = bytes as f64;
@@ -77,4 +82,16 @@ pub fn human_size(bytes: u64) -> String {
         unit += 1;
     }
     if unit == 0 { format!("{bytes} B") } else { format!("{value:.1} {}", UNITS[unit]) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_thing_is_not_plural() {
+        assert_eq!(counted(0, "plugin"), "0 plugins");
+        assert_eq!(counted(1, "plugin"), "1 plugin");
+        assert_eq!(counted(2, "registry value"), "2 registry values");
+    }
 }
