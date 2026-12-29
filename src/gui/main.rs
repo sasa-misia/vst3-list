@@ -72,6 +72,9 @@ pub enum Done {
     Restored(restore::Report),
 }
 
+/// Made by the thread that copies: measuring a big library takes long.
+type MakePlan = Box<dyn FnOnce(&Places) -> anyhow::Result<backup::Plan> + Send>;
+
 /// What a page asks the window to do.
 pub enum Request {
     ShowList,
@@ -79,8 +82,8 @@ pub enum Request {
     LookAgain,
     Save(OutputFormat),
     Inventory,
-    BackUp { to: PathBuf, plan: Box<dyn FnOnce(&Places) -> backup::Plan + Send> },
-    PlanRestore(PathBuf),
+    BackUp { to: PathBuf, plan: MakePlan },
+    PlanRestore { from: PathBuf, libraries_to: Option<PathBuf> },
     Restore(restore::Plan, PathBuf),
 }
 
@@ -191,20 +194,21 @@ impl App {
             Request::BackUp { to, plan } => {
                 self.job = Some(Job::start(ctx, "Copying and checking…", true, move |cancelled, step| {
                     let control = backup::Control { cancelled, step };
-                    Done::BackedUp(backup::run(plan(&places), &to, &control), to)
+                    Done::BackedUp(plan(&places).and_then(|plan| backup::run(plan, &to, &control)), to)
                 }));
             }
-            Request::PlanRestore(from) => {
+            Request::PlanRestore { from, libraries_to } => {
                 self.job = Some(Job::start(ctx, "Reading the backup…", false, move |_, _| {
                     Done::RestorePlanned(
-                        restore::load(&from).map(|manifest| restore::plan(manifest, &places)),
+                        restore::load(&from)
+                            .and_then(|manifest| restore::plan(manifest, &places, libraries_to.as_deref())),
                         from,
                     )
                 }));
             }
             Request::Restore(plan, from) => {
                 self.job = Some(Job::start(ctx, "Copying and checking…", true, move |cancelled, step| {
-                    Done::Restored(restore::run(plan, &from, &places, &backup::Control { cancelled, step }))
+                    Done::Restored(restore::run(plan, &from, &backup::Control { cancelled, step }))
                 }));
             }
         }

@@ -1,7 +1,8 @@
 # <img src="assets/vst3-list_mid.png" width="48" alt=""> vst3-list
 
 Lists the VST plugins on your computer by reading **the metadata inside them**: name, vendor, version, type,
-architecture, copies, and what needs attention. It can also carry your plugins to another computer.
+architecture, copies, and what needs attention. It can also carry your plugins to another computer
+(experimental).
 
 - **Precise**: it reads what each plugin declares, not only the name of its folder, and tells you where each
   value comes from.

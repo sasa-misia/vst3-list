@@ -2,9 +2,10 @@
 use crate::files;
 use crate::model::{Plugin, Scan};
 use crate::names;
-use crate::parameters::{LICENCE_MANAGERS, MIN_FUZZY_NAME_LENGTH, VC_RUNTIME_PREFIXES};
+use crate::parameters::{ASK_THE_VENDOR, LICENCE_MANAGERS, MIN_FUZZY_NAME_LENGTH, VC_RUNTIME_PREFIXES};
 use crate::places::{PRESETS_FOLDER, Places};
 use crate::registry::{self, Data};
+use anyhow::{Result, ensure};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,6 +36,15 @@ pub struct Vendor {
     /// Folders to copy by hand: named in the registry but not with the name of the vendor, typically sample
     /// libraries, or behind a link.
     pub external_content: Vec<PathBuf>,
+    /// Where each of `plugins` is, in the same order.
+    #[serde(skip)]
+    pub own_paths: Vec<PathBuf>,
+    /// How many of `plugins` were chosen for a backup.
+    #[serde(skip)]
+    pub chosen: usize,
+    /// Plugins below `plugin_paths` that were not chosen.
+    #[serde(skip)]
+    pub left_out: Vec<PathBuf>,
     /// Names it goes by, as written in folders and metadata.
     #[serde(skip)]
     aliases: BTreeSet<String>,
@@ -50,11 +60,58 @@ impl Vendor {
 pub struct Inventory {
     pub vendors: Vec<Vendor>,
     pub licence_managers: Vec<String>,
+    /// What to do here with those licences before leaving this computer.
+    pub before_moving: Vec<String>,
     /// Plugins that need the Microsoft Visual C++ runtime.
     pub need_vc_runtime: Vec<String>,
     /// (plugin, library) not found on this computer: that plugin probably does not start here either.
     pub missing_libraries: Vec<(String, String)>,
     pub errors: Vec<String>,
+}
+
+impl Inventory {
+    /// For each vendor, which plugins have one of the names asked for. No name means all of them.
+    pub fn choose(&self, vendors: &[String], plugins: &[String]) -> Result<Vec<Vec<bool>>> {
+        let is_in = |name: &str, wanted: &[String]| {
+            wanted.is_empty() || wanted.iter().any(|wanted| names::same(name, wanted))
+        };
+        for wanted in vendors {
+            let known = self.vendors.iter().any(|vendor| names::same(&vendor.name, wanted));
+            ensure!(known, "No plugin of this vendor: {wanted}");
+        }
+        for wanted in plugins {
+            let mut among = self.vendors.iter().filter(|vendor| is_in(&vendor.name, vendors));
+            let known = among.any(|vendor| vendor.plugins.iter().any(|name| names::same(name, wanted)));
+            ensure!(known, "No plugin with this name, among the vendors chosen: {wanted}");
+        }
+        let choice = self.vendors.iter().map(|vendor| {
+            let of_vendor = is_in(&vendor.name, vendors);
+            vendor.plugins.iter().map(|plugin| of_vendor && is_in(plugin, plugins)).collect()
+        });
+        Ok(choice.collect())
+    }
+
+    /// The vendors with a chosen plugin: `chosen` has a list for each vendor, in the order of its plugins. What
+    /// is next to the plugins, such as a library they share, stays; the other plugins do not.
+    pub fn only(&self, chosen: &[Vec<bool>]) -> Vec<Vendor> {
+        let with_choice = || self.vendors.iter().zip(chosen);
+        let paths = |wanted: bool| {
+            with_choice()
+                .flat_map(|(vendor, chosen)| vendor.own_paths.iter().zip(chosen))
+                .filter(move |(_, chosen)| **chosen == wanted)
+                .map(|(path, _)| path.clone())
+        };
+        let kept: BTreeSet<PathBuf> = paths(true).collect();
+        let left_out: Vec<PathBuf> = paths(false).filter(|path| !kept.contains(path)).collect();
+        with_choice()
+            .filter(|(_, chosen)| chosen.contains(&true))
+            .map(|(vendor, chosen)| Vendor {
+                chosen: chosen.iter().filter(|chosen| **chosen).count(),
+                left_out: left_out.clone(),
+                ..vendor.clone()
+            })
+            .collect()
+    }
 }
 
 pub fn inventory(scan: &Scan, places: &Places) -> Inventory {
@@ -64,11 +121,20 @@ pub fn inventory(scan: &Scan, places: &Places) -> Inventory {
     find_folders(&mut result, places);
     find_registry(&mut result, places);
     let programs = registry::installed_programs();
-    result.licence_managers = LICENCE_MANAGERS
+    if !cfg!(windows) {
+        result.before_moving.push(
+            "The managers of licences are looked for only on Windows: if you use one of these, follow its steps".into(),
+        );
+        let steps = LICENCE_MANAGERS.iter().filter(|(_, _, steps)| *steps != ASK_THE_VENDOR);
+        result.before_moving.extend(steps.map(|(name, _, steps)| format!("{name}: {steps}")));
+    }
+    let managers = LICENCE_MANAGERS
         .iter()
-        .filter(|(_, text)| programs.iter().any(|program| program.name.to_lowercase().contains(text)))
-        .map(|(name, _)| (*name).to_string())
-        .collect();
+        .filter(|(_, text, _)| programs.iter().any(|program| program.name.to_lowercase().contains(text)));
+    for (name, _, before_moving) in managers {
+        result.licence_managers.push((*name).to_string());
+        result.before_moving.push(format!("{name}: {before_moving}"));
+    }
     for plugin in &scan.plugins {
         let label = format!("{} ({})", plugin.name, plugin.vendor);
         if plugin.imports.iter().any(|dll| VC_RUNTIME_PREFIXES.iter().any(|prefix| dll.starts_with(prefix))) {
@@ -89,6 +155,7 @@ fn group_vendors(scan: &Scan) -> Vec<Vendor> {
             vendor.name = name.to_string();
         }
         vendor.plugins.push(plugin.name.clone());
+        vendor.own_paths.push(plugin.path.clone());
         let path = if plugin.vendor_folder.is_empty() {
             plugin.path.clone()
         } else {

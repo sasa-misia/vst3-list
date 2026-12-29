@@ -36,8 +36,8 @@ flowchart LR
   and the folder say the truth.
 - **Copies**: same name, plus same vendor or same VST3 identifier. VST2 and VST3, or 32 and 64 bits, are two editions
   and not two copies.
-- **A backup is not trusted**: anyone could have edited it. A restore writes only inside the known folders and
-  vendor keys, and checks every file against its checksum.
+- **A backup is not trusted**: anyone could have edited it. A restore writes only inside the known folders, vendor
+  keys and the folder that the user chooses for the sample libraries, and checks every file against its checksum.
 
 On 608 real plugins, a first reading took from 9 to 50 seconds, depending on what Windows had already in memory: 539
 declared a vendor and 500 a version.

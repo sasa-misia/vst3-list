@@ -47,8 +47,27 @@ pub fn tree(root: &Path) -> Tree {
 
 /// The same folder written in another way, or reached through a link, gives the same path. On the drives, some
 /// virtual or on the network, that cannot tell the real path, it is only made complete.
+/// Of a path that does not exist yet, the part that does is made real.
 pub fn real_path(path: &Path) -> PathBuf {
-    fs::canonicalize(path).or_else(|_| std::path::absolute(path)).unwrap_or_else(|_| path.to_path_buf())
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let real = path.ancestors().find_map(|known| {
+        let missing = path.strip_prefix(known).ok()?;
+        let known = fs::canonicalize(known).ok()?;
+        // joining nothing would add a separator
+        Some(if missing.as_os_str().is_empty() { known } else { known.join(missing) })
+    });
+    real.unwrap_or(path)
+}
+
+/// Text from outside, made safe to show on one line: control characters could rewrite what the terminal
+/// already shows, and those that change the direction of the text could disguise a name.
+pub fn printable(text: &str) -> String {
+    text.chars().map(|letter| if is_deceptive(letter) { '\u{fffd}' } else { letter }).collect()
+}
+
+pub fn is_deceptive(letter: char) -> bool {
+    letter.is_control()
+        || matches!(letter, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Lower-case extension without the dot; empty when there is none.

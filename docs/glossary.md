@@ -40,6 +40,14 @@ What each vendor keeps outside the plugin folder: folders, registry keys, librar
 
 Where: `inventory`, backup page. Defined in: `src/dependencies.rs` · See: [portability](portability.md)
 
+## L
+
+### Library
+
+A folder of samples that the user adds to a backup, wherever it is. A restore puts it in a folder chosen there.
+
+Where: `--library`, `--libraries-to`, backup and restore pages. Defined in: `src/places.rs`
+
 ## P
 
 ### Place

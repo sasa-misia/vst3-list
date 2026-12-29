@@ -61,15 +61,15 @@ folder*, *The declared name differs from the file name*.
 
 ## Backup and restore
 
-See [Portable setup](portability.md).
+Experimental: see [Portable setup](portability.md).
 
 ## Terminal
 
 ```bash
 vst3-list [--folder PATH]… [--out FOLDER] [--format xlsx,html,csv,json]
 vst3-list inventory [--json]
-vst3-list backup --to FOLDER [--vendor NAME]… [--include-possible] [--apply]
-vst3-list restore --from FOLDER [--apply]
+vst3-list backup --to FOLDER [--vendor NAME]… [--plugin NAME]… [--library FOLDER]… [--include-possible] [--apply]
+vst3-list restore --from FOLDER [--libraries-to FOLDER] [--apply]
 ```
 
 `backup` and `restore` only show a preview until you add `--apply`.

@@ -54,3 +54,24 @@ fn a_folder_that_cannot_be_read_is_not_called_empty() {
     assert!(run(folder.path()).contains(hint));
     assert!(!run(&folder.path().join("missing")).contains(hint));
 }
+
+#[test]
+fn a_name_cannot_rewrite_the_screen() {
+    let (package, plugins) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let manifest = format!(
+        r#"{{ "version": 1, "system": "{}", "vendors": [], "files": [], "registry": [], "not_copied": [],
+            "libraries": [ {{ "name": "a\u001b[2Jb\nWritten", "from": "/x" }} ] }}"#,
+        std::env::consts::OS
+    );
+    std::fs::write(package.path().join("manifest.json"), manifest).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_vst3-list"))
+        .args(["restore", "--from"])
+        .arg(package.path())
+        .arg("--folder")
+        .arg(plugins.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success() && !text.contains('\u{1b}'), "{text}");
+    assert!(!text.lines().any(|line| line.trim_start().starts_with("Written")), "{text}");
+}

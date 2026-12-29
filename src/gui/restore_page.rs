@@ -3,6 +3,7 @@ use crate::backup_page::list;
 use crate::{Request, theme};
 use eframe::egui;
 use std::path::PathBuf;
+use vst3_list::backup::EXPERIMENTAL;
 use vst3_list::files::{counted, human_size};
 use vst3_list::restore::{Plan, Report};
 
@@ -22,6 +23,7 @@ impl RestorePage {
         let plan = self.plan.take()?;
         ui.heading("Restore a backup");
         theme::separator(ui);
+        theme::weak(ui, EXPERIMENTAL);
         theme::weak(
             ui,
             "Files already on this computer are never replaced. Restore only backups made by you: plugins are programs.",
@@ -36,6 +38,7 @@ impl RestorePage {
             ui.label(counted(plan.registry.len(), "registry value"));
             let different: Vec<String> =
                 plan.different.iter().map(|path| path.display().to_string()).collect();
+            list(ui, "Sample libraries in this backup", &plan.libraries);
             list(ui, "Different on this computer, kept", &different);
             let destinations: Vec<String> = plan.destinations.iter().cloned().collect();
             list(ui, "Folders and registry keys to write", &destinations);
@@ -48,6 +51,17 @@ impl RestorePage {
         ui.horizontal(|ui| {
             if ui.button("Back").clicked() {
                 request = Some(Request::ShowList);
+            }
+            if !plan.libraries.is_empty()
+                && ui
+                    .button("Choose where the libraries go…")
+                    .on_hover_text("Each one gets its own folder inside the one you choose")
+                    .clicked()
+            {
+                let dialog = rfd::FileDialog::new().set_title("Folder for the sample libraries");
+                let from = self.from.clone();
+                request =
+                    dialog.pick_folder().map(|to| Request::PlanRestore { from, libraries_to: Some(to) });
             }
             if theme::primary(ui, !plan.create.is_empty() || !plan.registry.is_empty(), "Restore") {
                 request = Some(Request::Restore(Plan::default(), self.from.clone()));

@@ -71,9 +71,20 @@ pub fn is_placeholder(vendor: &str) -> bool {
 pub fn is_system(name: &str) -> bool {
     let key = key(name);
     key.is_empty()
+        || is_short_name(name)
         || key.starts_with("microsoft")
         || key.starts_with("windows")
         || SYSTEM_FOLDERS.contains(&key.as_str())
+}
+
+/// `MICROS~1`: another name that Windows gives to a folder, here not known which.
+fn is_short_name(name: &str) -> bool {
+    const LONGEST: usize = 8;
+    let stem = name.split('.').next().unwrap_or_default();
+    stem.chars().count() <= LONGEST
+        && stem.rsplit_once('~').is_some_and(|(_, number)| {
+            !number.is_empty() && number.chars().all(|letter| letter.is_ascii_digit())
+        })
 }
 
 pub fn is_engine(name: &str) -> bool {
@@ -117,6 +128,18 @@ mod tests {
         assert!(sort_key("fx 2") < sort_key("Fx 10"));
         // what a damaged file declares cannot fill the memory
         assert_eq!(sort_key(&"1a".repeat(1_000_000)), sort_key(&"1a".repeat(MAX_SORTED_CHARACTERS)));
+    }
+
+    #[test]
+    fn folders_of_the_system_are_known_by_every_name() {
+        for name in
+            ["Microsoft", "WindowsApps", "MICROS~1", "micro~12", "PROGRA~1.X", "Program Files", "Users"]
+        {
+            assert!(is_system(name), "{name}");
+        }
+        for name in ["Arturia", "Strings~", "A very long name~1", "TAL"] {
+            assert!(!is_system(name), "{name}");
+        }
     }
 
     #[test]

@@ -5,23 +5,28 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
-use vst3_list::backup::{self, Control};
+use vst3_list::backup::{self, BEFORE_MOVING, Control};
 use vst3_list::dependencies::{self, Inventory, Vendor};
 use vst3_list::export::{self, OutputFormat};
-use vst3_list::files::{counted, human_size};
+use vst3_list::files::{counted, human_size, printable};
 use vst3_list::model::Scan;
 use vst3_list::places::{self, Places};
-use vst3_list::{names, restore, scan};
+use vst3_list::{restore, scan};
 
 /// Like `println!`, which would end the program when the reader has read enough (`vst3-list | head`).
 macro_rules! say {
     ($($text:tt)*) => {
-        print_line(format_args!($($text)*))?
+        print_line(&printable_lines(&format!($($text)*)))?
     };
 }
 
+/// The names of plugins and those in a backup were written by others.
+fn printable_lines(text: &str) -> String {
+    text.split('\n').map(printable).collect::<Vec<_>>().join("\n")
+}
+
 /// Any failure but a reader that stopped is an error: a list cut by a full disk must not look complete.
-fn print_line(text: std::fmt::Arguments) -> Result<()> {
+fn print_line(text: &str) -> Result<()> {
     match writeln!(std::io::stdout(), "{text}") {
         Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => Err(error).context("Cannot print"),
         _ => Ok(()),
@@ -60,7 +65,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Copy plugins, their data and registry keys into a folder
+    /// Copy plugins, their data and registry keys into a folder (experimental)
     Backup {
         /// Backup folder
         #[arg(long)]
@@ -68,6 +73,12 @@ enum Command {
         /// Only this vendor (repeat it for more)
         #[arg(long)]
         vendor: Vec<String>,
+        /// Only this plugin, with the data of its vendor (repeat it for more)
+        #[arg(long)]
+        plugin: Vec<String>,
+        /// Also this folder of samples, wherever it is (repeat it for more)
+        #[arg(long)]
+        library: Vec<PathBuf>,
         /// Also copy folders whose match with the vendor is only probable
         #[arg(long)]
         include_possible: bool,
@@ -75,11 +86,14 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
-    /// Put a backup in place on this computer, keeping the files that already exist
+    /// Put a backup in place on this computer, keeping the files that already exist (experimental)
     Restore {
         /// Backup folder
         #[arg(long)]
         from: PathBuf,
+        /// Folder for the sample libraries of the backup, each in its own folder inside it
+        #[arg(long)]
+        libraries_to: Option<PathBuf>,
         /// Copy for real: without it, only the preview is shown
         #[arg(long)]
         apply: bool,
@@ -116,18 +130,23 @@ fn run(cli: Cli) -> Result<()> {
         Some(Command::Inventory { json }) => {
             let inventory = dependencies::inventory(&scan_with_progress(&folders)?, &places);
             if json {
-                say!("{}", serde_json::to_string_pretty(&inventory)?);
+                print_line(&serde_json::to_string_pretty(&inventory)?)?;
             } else {
                 print_inventory(&inventory)?;
             }
         }
-        Some(Command::Backup { to, vendor, include_possible, apply }) => {
+        Some(Command::Backup { to, vendor, plugin, library, include_possible, apply }) => {
+            say!("{}", backup::EXPERIMENTAL);
+            // before the scan, which takes long
+            let with_libraries = places.clone().with_libraries(&library)?;
             let inventory = dependencies::inventory(&scan_with_progress(&folders)?, &places);
-            let chosen = choose(&inventory, &vendor)?;
-            let mut plan = backup::plan(&chosen, &places, include_possible);
+            let chosen = inventory.only(&inventory.choose(&vendor, &plugin)?);
+            let chosen: Vec<&Vendor> = chosen.iter().collect();
+            let mut plan = backup::plan(&chosen, &with_libraries, include_possible);
             plan.not_copied.extend(inventory.errors.iter().map(|error| format!("Not readable: {error}")));
             say!(
-                "{}, {}, {}, {}",
+                "{} of {}, {}, {}, {}",
+                counted(chosen.iter().map(|vendor| vendor.chosen).sum(), "plugin"),
                 counted(plan.vendors.len(), "vendor"),
                 counted(plan.files.len(), "file"),
                 human_size(plan.size()),
@@ -135,24 +154,32 @@ fn run(cli: Cli) -> Result<()> {
             );
             if !apply {
                 print_list("Would not be copied", &plan.not_copied)?;
+                print_list(BEFORE_MOVING, &inventory.before_moving)?;
                 say!("Preview only. Add --apply to copy.");
                 return Ok(());
             }
             let manifest = with_byte_progress(|control| backup::run(plan, &to, control))?;
             say!("Copied {} to {}", counted(manifest.files.len(), "file"), to.display());
             print_list("Not copied", &manifest.not_copied)?;
+            print_list(BEFORE_MOVING, &inventory.before_moving)?;
             say!("The backup may contain licences and account data: keep it private.");
             if manifest.failed > 0 {
                 bail!("The backup is not complete: {} not copied", counted(manifest.failed, "file"));
             }
         }
-        Some(Command::Restore { from, apply }) => restore_command(&from, apply, &places)?,
+        Some(Command::Restore { from, libraries_to, apply }) => {
+            restore_command(&from, libraries_to.as_deref(), apply, &places)?
+        }
     }
     Ok(())
 }
 
-fn restore_command(from: &Path, apply: bool, places: &Places) -> Result<()> {
-    let plan = restore::plan(restore::load(from)?, places);
+fn restore_command(from: &Path, libraries_to: Option<&Path>, apply: bool, places: &Places) -> Result<()> {
+    say!("{}", backup::EXPERIMENTAL);
+    let libraries_to =
+        libraries_to.map(std::path::absolute).transpose().context("Folder of the libraries")?;
+    let plan = restore::plan(restore::load(from)?, places, libraries_to.as_deref())?;
+    print_list("Sample libraries in this backup (--libraries-to says where they go)", &plan.libraries)?;
     say!(
         "{} to create ({}), {} already there, {}",
         counted(plan.create.len(), "file"),
@@ -168,7 +195,7 @@ fn restore_command(from: &Path, apply: bool, places: &Places) -> Result<()> {
         say!("Preview only. Add --apply to copy.");
         return Ok(());
     }
-    let report = with_byte_progress(|control| Ok(restore::run(plan, from, places, control)))?;
+    let report = with_byte_progress(|control| Ok(restore::run(plan, from, control)))?;
     say!(
         "Created {} and {} ({} already present, kept)",
         counted(report.files, "file"),
@@ -180,22 +207,6 @@ fn restore_command(from: &Path, apply: bool, places: &Places) -> Result<()> {
         bail!("The restore is not complete");
     }
     Ok(())
-}
-
-fn choose<'a>(inventory: &'a Inventory, wanted: &[String]) -> Result<Vec<&'a Vendor>> {
-    if wanted.is_empty() {
-        return Ok(inventory.vendors.iter().collect());
-    }
-    wanted
-        .iter()
-        .map(|name| {
-            inventory
-                .vendors
-                .iter()
-                .find(|vendor| names::same(&vendor.name, name))
-                .with_context(|| format!("No plugin of this vendor: {name}"))
-        })
-        .collect()
 }
 
 fn scan_with_progress(folders: &[PathBuf]) -> Result<Scan> {
@@ -278,6 +289,7 @@ fn print_inventory(inventory: &Inventory) -> Result<()> {
     print_list("Licence managers to install again and sign in to", &inventory.licence_managers)?;
     let missing: Vec<String> =
         inventory.missing_libraries.iter().map(|(plugin, dll)| format!("{plugin}: {dll}")).collect();
+    print_list(BEFORE_MOVING, &inventory.before_moving)?;
     print_list("Libraries not found on this computer", &missing)?;
     print_list("Not readable", &inventory.errors)
 }
@@ -290,7 +302,8 @@ fn print_list(title: &str, lines: &[String]) -> Result<()> {
     if !lines.is_empty() {
         say!("{title}:");
         for line in lines {
-            say!("  {line}");
+            // one name must not look like two
+            say!("  {}", printable(line));
         }
     }
     Ok(())

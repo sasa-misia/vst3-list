@@ -238,12 +238,12 @@ fn menu(ui: &mut egui::Ui) -> Option<Request> {
             request = rfd::FileDialog::new().pick_folder().map(|folder| Request::Look(vec![folder]));
         }
         ui.separator();
-        if ui.button("Back up plugins…").clicked() {
+        if ui.button("Back up plugins (experimental)…").clicked() {
             request = Some(Request::Inventory);
         }
-        if ui.button("Restore a backup…").clicked() {
+        if ui.button("Restore a backup (experimental)…").clicked() {
             let dialog = rfd::FileDialog::new().set_title("Folder of the backup");
-            request = dialog.pick_folder().map(Request::PlanRestore);
+            request = dialog.pick_folder().map(|from| Request::PlanRestore { from, libraries_to: None });
         }
         if request.is_some() {
             ui.close();
