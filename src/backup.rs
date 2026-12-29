@@ -216,10 +216,9 @@ pub fn run(plan: Plan, package: &Path, control: &Control) -> Result<Manifest> {
 
 /// Compares the real folders: the same one can be written in many ways, or reached through a link.
 fn holds_a_source(plan: &Plan, package: &Path) -> bool {
-    // a folder that does not exist yet holds nothing
-    let Ok(package) = fs::canonicalize(package) else { return false };
+    let package = files::real_path(package);
     let folders: HashSet<&Path> = plan.files.values().filter_map(|(source, _)| source.parent()).collect();
-    folders.iter().any(|folder| fs::canonicalize(folder).is_ok_and(|real| real.starts_with(&package)))
+    folders.iter().any(|folder| files::real_path(folder).starts_with(&package))
 }
 
 fn save(portable: &PortablePath, source: &Path, package: &Path) -> Result<SavedFile> {

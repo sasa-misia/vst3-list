@@ -19,6 +19,7 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 - A folder given twice, or inside another one, is read once: its plugins no longer look like copies of themselves.
 - A backup is refused also when its folder is one being copied but written in another way, or reached through a link.
 - In the terminal, the list is written also when another program reads only the first lines (`vst3-list | head`).
+- An output that cannot be written, for example on a full disk, ends with an error and not as a success.
 - The lists contain complete paths also when `--folder` is a relative one.
 - The window reports a wrong folder given when it starts, instead of silently reading the standard ones.
 - *Look again* after a folder that could not be read tries that folder again, instead of showing an empty list.

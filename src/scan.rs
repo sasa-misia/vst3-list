@@ -63,13 +63,8 @@ pub fn scan(roots: &[PathBuf], progress: &Progress) -> Result<Scan> {
 /// When a folder is inside another, the outer one tells which vendor folder a plugin is in.
 fn outer_first(roots: &[PathBuf]) -> Vec<&PathBuf> {
     let mut ordered: Vec<&PathBuf> = roots.iter().collect();
-    ordered.sort_by_cached_key(|root| real_path(root).components().count());
+    ordered.sort_by_cached_key(|root| files::real_path(root).components().count());
     ordered
-}
-
-/// The path itself on the drives, some virtual or on the network, that cannot tell the real one.
-fn real_path(folder: &Path) -> PathBuf {
-    fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
 }
 
 /// `visited` holds the folders already read: one given twice, or inside another, must not make every plugin
@@ -77,7 +72,7 @@ fn real_path(folder: &Path) -> PathBuf {
 fn collect(root: &Path, visited: &mut HashSet<PathBuf>, result: &mut Scan, candidates: &mut Vec<Candidate>) {
     let mut pending = vec![root.to_path_buf()];
     while let Some(folder) = pending.pop() {
-        if !visited.insert(real_path(&folder)) {
+        if !visited.insert(files::real_path(&folder)) {
             continue;
         }
         let entries = match fs::read_dir(&folder) {

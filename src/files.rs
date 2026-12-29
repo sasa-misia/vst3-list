@@ -45,6 +45,12 @@ pub fn tree(root: &Path) -> Tree {
     found
 }
 
+/// The same folder written in another way, or reached through a link, gives the same path. On the drives, some
+/// virtual or on the network, that cannot tell the real path, it is only made complete.
+pub fn real_path(path: &Path) -> PathBuf {
+    fs::canonicalize(path).or_else(|_| std::path::absolute(path)).unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// Lower-case extension without the dot; empty when there is none.
 pub fn extension(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
