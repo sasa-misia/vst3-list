@@ -55,7 +55,8 @@ case "$system" in
     macos)
         folder=$(mktemp -d)
         app="$folder/$name.app/Contents"
-        mkdir -p "$app/MacOS"
+        mkdir -p "$app/MacOS" "$app/Resources"
+        cp "assets/$name.icns" "$app/Resources/"
         # one program for both Apple Silicon and Intel
         for program in "$name" "$name-gui"; do
             build aarch64-apple-darwin "$program"
@@ -69,6 +70,7 @@ case "$system" in
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>$name-gui</string>
+<key>CFBundleIconFile</key><string>$name</string>
 <key>CFBundleIdentifier</key><string>io.github.sasa-misia.$name</string>
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundlePackageType</key><string>APPL</string>

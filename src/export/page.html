@@ -52,7 +52,7 @@
       row.hidden = !words.every(word => text.includes(word));
       shown += !row.hidden;
     }
-    document.getElementById('count').textContent = shown + ' rows';
+    document.getElementById('count').textContent = shown + (shown === 1 ? ' row' : ' rows');
   }
 
   function select(section) {

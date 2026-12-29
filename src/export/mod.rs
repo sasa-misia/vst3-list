@@ -2,7 +2,9 @@
 mod html;
 mod xlsx;
 
+use crate::files::counted;
 use crate::model::{Plugin, Scan};
+use crate::names::sort_key;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::fs;
@@ -105,10 +107,13 @@ fn list_rows(scan: &Scan) -> Rows {
 
 /// One row per vendor: how many plugins, and which.
 fn vendor_rows(scan: &Scan) -> Rows {
-    let mut vendors: BTreeMap<String, (String, Vec<&str>)> = BTreeMap::new();
+    let mut vendors: BTreeMap<(String, String), (String, Vec<&str>)> = BTreeMap::new();
     for plugin in &scan.plugins {
         let vendor = if plugin.vendor.is_empty() { "_Unknown" } else { &plugin.vendor };
-        let entry = vendors.entry(vendor.to_lowercase()).or_insert_with(|| (vendor.to_string(), Vec::new()));
+        let entry = vendors
+            // the first part only orders: "Lab 7" and "Lab 07" are two vendors
+            .entry((sort_key(vendor), vendor.to_lowercase()))
+            .or_insert_with(|| (vendor.to_string(), Vec::new()));
         entry.1.push(&plugin.name);
     }
     let header = vec!["Vendor".into(), "Count".into(), "Plugins".into()];
@@ -133,7 +138,7 @@ fn check_rows(scan: &Scan) -> Rows {
     }
     for ((folder, reason, extension), count) in groups {
         let kind = if extension.is_empty() { "without extension".into() } else { format!(".{extension}") };
-        rows.push(vec![format!("{count} files {kind}"), reason.to_string(), folder]);
+        rows.push(vec![format!("{} {kind}", counted(count, "file")), reason.to_string(), folder]);
     }
     rows.extend(scan.errors.iter().map(|error| {
         vec!["Folder not read".to_string(), "The list may be incomplete".to_string(), error.clone()]

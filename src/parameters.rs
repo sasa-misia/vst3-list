@@ -13,6 +13,10 @@ pub const MAX_PE_IMPORT_BYTES: usize = 1 << 20;
 /// Longest text that Excel accepts in a cell is 32767 characters.
 pub const MAX_CELL_CHARACTERS: usize = 32_000;
 
+/// Beginning of a name or version that decides its place in the list: real ones are far shorter, and a
+/// damaged file may declare millions of characters.
+pub const MAX_SORTED_CHARACTERS: usize = 200;
+
 /// Shortest name compared by "contains": shorter ones ("SSL", "Air") match by accident.
 pub const MIN_FUZZY_NAME_LENGTH: usize = 5;
 
@@ -70,24 +74,60 @@ pub const SYSTEM_FOLDERS: &[&str] = &[
     "policies",
     "registeredapplications",
     "wow6432node",
+    // the first folders of a disk with a system on it
+    "users",
+    "home",
+    "programfiles",
+    "programfilesx86",
+    "programdata",
 ];
 
 /// Applications that hold the licences: they are installed again, never copied.
-/// (name shown, text looked for among the installed programs)
-pub const LICENCE_MANAGERS: &[(&str, &str)] = &[
-    ("iLok License Manager", "ilok license manager"),
-    ("Native Access", "native access"),
-    ("Arturia Software Center", "arturia software center"),
-    ("Waves Central", "waves central"),
-    ("IK Product Manager", "ik product manager"),
-    ("Plugin Alliance Installation Manager", "plugin alliance installation manager"),
-    ("Steinberg Activation Manager", "steinberg activation manager"),
-    ("eLicenser Control Center", "elicenser"),
-    ("CodeMeter Runtime", "codemeter"),
-    ("Softube Central", "softube central"),
-    ("Spitfire Audio", "spitfire audio"),
-    ("Splice", "splice"),
+/// (name shown, text looked for among the installed programs, what to do before leaving the computer)
+///
+/// The steps come from these pages, read on 2026-12-29; menus may change:
+/// - iLok: <https://support.soundtoys.com/article/57-using-the-ilok-license-manager>
+/// - Native Instruments: <https://support.native-instruments.com/support/solutions/articles/69000879371>
+/// - Arturia, only as quoted by a search engine, the page refused the program:
+///   <https://support.arturia.com/hc/en-us/articles/4531344889500>
+/// - Waves: <https://www.waves.com/support/move-licenses>, <https://www.waves.com/support/reactivate-recover-licenses>
+pub const LICENCE_MANAGERS: &[(&str, &str, &str)] = &[
+    (
+        "iLok License Manager",
+        "ilok license manager",
+        "sign in, choose this computer in the list \"Local\", right-click each licence and choose Deactivate. It \
+         can be done only on this computer: later only the vendor of the plugin can free the licence",
+    ),
+    (
+        "Native Access",
+        "native access",
+        "Native Instruments asks to uninstall its products here before installing them on the new computer. Make \
+         the backup first. If this computer is broken, activate them on the new one",
+    ),
+    (
+        "Arturia Software Center",
+        "arturia software center",
+        "My Preferences, Licenses, Deactivate All. Without this computer, remove it from your account on the site",
+    ),
+    (
+        "Waves Central",
+        "waves central",
+        "Licenses, Connected Devices, choose the licences of this computer, Deactivate. Without this computer \
+         each licence can be recovered only once a year",
+    ),
+    ("IK Product Manager", "ik product manager", ASK_THE_VENDOR),
+    ("Plugin Alliance Installation Manager", "plugin alliance installation manager", ASK_THE_VENDOR),
+    ("Steinberg Activation Manager", "steinberg activation manager", ASK_THE_VENDOR),
+    ("eLicenser Control Center", "elicenser", ASK_THE_VENDOR),
+    ("CodeMeter Runtime", "codemeter", ASK_THE_VENDOR),
+    ("Softube Central", "softube central", ASK_THE_VENDOR),
+    ("Spitfire Audio", "spitfire audio", ASK_THE_VENDOR),
+    ("Splice", "splice", ASK_THE_VENDOR),
 ];
+
+/// Where no official steps were found: better than a guess.
+pub const ASK_THE_VENDOR: &str =
+    "steps not known to this program. Look on the site of the vendor how to free this computer";
 
 /// Libraries of the Microsoft Visual C++ runtime, installed by its redistributable package.
 pub const VC_RUNTIME_PREFIXES: &[&str] = &["msvcp", "vcruntime", "msvcr", "concrt", "vcomp", "mfc"];

@@ -3,7 +3,8 @@ use crate::backup_page::list;
 use crate::{Request, theme};
 use eframe::egui;
 use std::path::PathBuf;
-use vst3_list::files::human_size;
+use vst3_list::backup::EXPERIMENTAL;
+use vst3_list::files::{counted, human_size};
 use vst3_list::restore::{Plan, Report};
 
 const ERRORS_SHOWN: usize = 5;
@@ -21,16 +22,23 @@ impl RestorePage {
     pub fn show(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let plan = self.plan.take()?;
         ui.heading("Restore a backup");
+        theme::separator(ui);
+        theme::weak(ui, EXPERIMENTAL);
         theme::weak(
             ui,
             "Files already on this computer are never replaced. Restore only backups made by you: plugins are programs.",
         );
         theme::card(ui, |ui| {
-            ui.label(format!("{} files to create, {}", plan.create.len(), human_size(plan.size())));
-            ui.label(format!("{} files already there", plan.already_there));
-            ui.label(format!("{} registry values", plan.registry.len()));
+            ui.label(format!(
+                "{} to create, {}",
+                counted(plan.create.len(), "file"),
+                human_size(plan.size())
+            ));
+            ui.label(format!("{} already there", counted(plan.already_there, "file")));
+            ui.label(counted(plan.registry.len(), "registry value"));
             let different: Vec<String> =
                 plan.different.iter().map(|path| path.display().to_string()).collect();
+            list(ui, "Sample libraries in this backup", &plan.libraries);
             list(ui, "Different on this computer, kept", &different);
             let destinations: Vec<String> = plan.destinations.iter().cloned().collect();
             list(ui, "Folders and registry keys to write", &destinations);
@@ -43,6 +51,17 @@ impl RestorePage {
         ui.horizontal(|ui| {
             if ui.button("Back").clicked() {
                 request = Some(Request::ShowList);
+            }
+            if !plan.libraries.is_empty()
+                && ui
+                    .button("Choose where the libraries go…")
+                    .on_hover_text("Each one gets its own folder inside the one you choose")
+                    .clicked()
+            {
+                let dialog = rfd::FileDialog::new().set_title("Folder for the sample libraries");
+                let from = self.from.clone();
+                request =
+                    dialog.pick_folder().map(|to| Request::PlanRestore { from, libraries_to: Some(to) });
             }
             if theme::primary(ui, !plan.create.is_empty() || !plan.registry.is_empty(), "Restore") {
                 request = Some(Request::Restore(Plan::default(), self.from.clone()));
@@ -58,10 +77,12 @@ impl RestorePage {
 }
 
 pub fn result(report: &Report) -> Result<String, String> {
-    let done = format!("{} files and {} registry values created.", report.files, report.registry_values);
+    let values = counted(report.registry_values, "registry value");
+    let done = format!("{} and {values} created.", counted(report.files, "file"));
     if report.errors.is_empty() {
         return Ok(format!("{done} Sign in to your plugins again where they ask."));
     }
     let first: Vec<&str> = report.errors.iter().take(ERRORS_SHOWN).map(String::as_str).collect();
-    Err(format!("{done} {} errors, starting with:\n{}", report.errors.len(), first.join("\n")))
+    let errors = counted(report.errors.len(), "error");
+    Err(format!("{done} {errors}, starting with:\n{}", first.join("\n")))
 }

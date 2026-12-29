@@ -2,8 +2,8 @@
 use crate::dependencies::Vendor;
 use crate::files;
 use crate::parameters::BACKUP_SPACE_MARGIN_BYTES;
-use crate::places::{Places, PortablePath};
-use crate::registry::{self, Entry};
+use crate::places::{Places, PortablePath, library_name, same_path};
+use crate::registry::{self, Data, Entry};
 use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,16 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tempfile::NamedTempFile;
+
+/// Shown wherever a backup or a restore starts.
+pub const EXPERIMENTAL: &str = "Experimental: tried only on test folders, not yet by moving a real studio. Keep the old \
+     computer as it is until everything works on the new one.";
+
+/// The backup comes first: some of the steps remove the plugins.
+pub const BEFORE_MOVING: &str = "Licences: after the backup, before leaving this computer";
+
+/// Ends the notes on content that is left where it is.
+const LEFT_THERE: &str = "add it as a sample library, or copy it yourself";
 
 pub const MANIFEST_NAME: &str = "manifest.json";
 pub const FILES_FOLDER: &str = "files";
@@ -26,6 +36,9 @@ pub struct Manifest {
     pub vendors: Vec<String>,
     pub files: Vec<SavedFile>,
     pub registry: Vec<Entry>,
+    /// Absent in the backups made before libraries could be added.
+    #[serde(default)]
+    pub libraries: Vec<Library>,
     /// Files that could not be copied, and content left where it is.
     pub not_copied: Vec<String>,
     /// How many copies of this run failed.
@@ -33,13 +46,61 @@ pub struct Manifest {
     pub failed: usize,
 }
 
+/// A note about content left where it was, which is now in a library.
+fn is_solved(note: &str, libraries: &[Library]) -> bool {
+    note.ends_with(LEFT_THERE)
+        && libraries.iter().any(|library| {
+            let rest = note.strip_prefix(&*library.from.to_string_lossy());
+            rest.is_some_and(|rest| rest.starts_with([':', '/', '\\']))
+        })
+}
+
+/// A folder of samples that was outside the known places.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Library {
+    pub name: String,
+    /// Where it was on the old computer: only information, a restore never writes there by itself.
+    pub from: PathBuf,
+}
+
 impl Manifest {
+    /// One of the two backups may have read the registry without knowing a library that the other has.
+    fn follow_libraries(&mut self) {
+        let places = Places::of_libraries(self.libraries.iter().map(|known| (&*known.name, &*known.from)));
+        for entry in &mut self.registry {
+            if let Data::Text(text) = &entry.data {
+                entry.data = registry::to_data(text.clone(), &places);
+            }
+        }
+    }
+
+    /// Two libraries with the same name would end up mixed in the same folder.
+    fn ensure_same_libraries(&self, chosen: &[Library]) -> Result<()> {
+        for library in chosen {
+            let other = self.libraries.iter().find(|known| {
+                known.name.to_lowercase() == library.name.to_lowercase()
+                    && !same_path(&known.from, &library.from)
+            });
+            ensure!(
+                other.is_none(),
+                "This backup already has another library named {}: use another backup folder",
+                library.name
+            );
+        }
+        Ok(())
+    }
+
     /// Adds what an earlier backup in the same folder had: the new entries win.
     fn with_earlier(mut self, earlier: Manifest) -> Self {
         let files: HashSet<PortablePath> = self.files.iter().map(|file| file.path.clone()).collect();
         self.files.extend(earlier.files.into_iter().filter(|file| !files.contains(&file.path)));
         let values: HashSet<_> = self.registry.iter().map(Entry::id).collect();
         self.registry.extend(earlier.registry.into_iter().filter(|entry| !values.contains(&entry.id())));
+        // with the same name they are the same one: another was refused before copying
+        let names: HashSet<String> = self.libraries.iter().map(|known| known.name.to_lowercase()).collect();
+        self.libraries
+            .extend(earlier.libraries.into_iter().filter(|old| !names.contains(&old.name.to_lowercase())));
+        self.follow_libraries();
         for (mine, old) in [(&mut self.vendors, earlier.vendors), (&mut self.not_copied, earlier.not_copied)]
         {
             for text in old {
@@ -48,6 +109,7 @@ impl Manifest {
                 }
             }
         }
+        self.not_copied.retain(|note| !is_solved(note, &self.libraries));
         self
     }
 }
@@ -93,7 +155,10 @@ pub struct Plan {
     pub vendors: Vec<String>,
     pub files: BTreeMap<PortablePath, (PathBuf, u64)>,
     pub registry: Vec<Entry>,
+    pub libraries: Vec<Library>,
     pub not_copied: Vec<String>,
+    /// The folders being copied.
+    sources: Vec<PathBuf>,
 }
 
 impl Plan {
@@ -102,14 +167,29 @@ impl Plan {
     }
 }
 
-/// `include_possible` adds the folders whose match with the vendor is only probable.
+/// `include_possible` adds the folders whose match with the vendor is only probable. The libraries to copy are
+/// those among `places`.
 pub fn plan(vendors: &[&Vendor], places: &Places, include_possible: bool) -> Plan {
     let mut plan = Plan::default();
+    for (name, path) in places.libraries() {
+        plan.libraries.push(Library { name: name.to_string(), from: path.to_path_buf() });
+        add_source(&mut plan, path, &[], places);
+    }
+    let in_library = |path: &Path| {
+        places.to_portable(path).is_some_and(|portable| library_name(&portable.place).is_some())
+    };
     for vendor in vendors {
         plan.vendors.push(vendor.name.clone());
         let folders = vendor.folders.iter().filter(|folder| folder.certain || include_possible);
         for source in vendor.plugin_paths.iter().chain(folders.map(|folder| &folder.path)) {
-            add_source(&mut plan, source, places);
+            add_source(&mut plan, source, &vendor.left_out, places);
+            // those of this vendor were left out by the user, who may not know of the others
+            let others = vendor.left_out.iter().filter(|path| !vendor.own_paths.contains(path));
+            plan.not_copied.extend(
+                others
+                    .filter(|path| path.starts_with(source))
+                    .map(|path| format!("{}: plugin of another vendor, not chosen", path.display())),
+            );
         }
         for (hive, key) in &vendor.registry_keys {
             plan.registry.extend(registry::read_vendor(hive, key, places, &mut plan.not_copied));
@@ -118,23 +198,32 @@ pub fn plan(vendors: &[&Vendor], places: &Places, include_possible: bool) -> Pla
             vendor
                 .external_content
                 .iter()
-                .map(|path| format!("{}: used by {}, copy it yourself", path.display(), vendor.name)),
+                .filter(|path| !in_library(path))
+                .map(|path| format!("{}: used by {}, {LEFT_THERE}", path.display(), vendor.name)),
         );
     }
     plan
 }
 
-fn add_source(plan: &mut Plan, source: &Path, places: &Places) {
+fn add_source(plan: &mut Plan, source: &Path, left_out: &[PathBuf], places: &Places) {
+    let is_wanted = |path: &Path| {
+        !files::is_mac_leftover(path) && !left_out.iter().any(|plugin| path.starts_with(plugin))
+    };
     let files = if source.is_dir() {
+        plan.sources.push(source.to_path_buf());
         let tree = files::tree(source);
         plan.not_copied.extend(tree.errors);
-        plan.not_copied
-            .extend(tree.links.iter().map(|link| format!("{}: link, not followed", link.display())));
+        plan.not_copied.extend(
+            tree.links
+                .iter()
+                .filter(|link| is_wanted(link))
+                .map(|link| format!("{}: link, not followed", link.display())),
+        );
         tree.files
     } else {
         vec![(source.to_path_buf(), fs::metadata(source).map(|metadata| metadata.len()).unwrap_or(0))]
     };
-    for (path, size) in files.into_iter().filter(|(path, _)| !files::is_mac_leftover(path)) {
+    for (path, size) in files.into_iter().filter(|(path, _)| is_wanted(path)) {
         match places.to_portable(&path) {
             Some(portable) if crate::places::safe_relative(&portable.relative).is_some() => {
                 plan.files.insert(portable, (path, size));
@@ -153,10 +242,15 @@ pub struct Control<'a> {
 /// Copies the files, checking each copy. Running it again continues an interrupted backup, or adds other
 /// vendors to it.
 pub fn run(plan: Plan, package: &Path, control: &Control) -> Result<Manifest> {
-    let inside_source = plan.files.values().any(|(source, _)| source.starts_with(package));
-    ensure!(!inside_source, "The backup folder cannot be a folder being copied");
+    ensure!(
+        !overlaps_a_source(&plan, package),
+        "The backup folder cannot be a folder being copied, nor be inside one"
+    );
     let has_earlier = package.join(MANIFEST_NAME).exists();
     let earlier = has_earlier.then(|| load(package)).transpose().context("Choose an empty folder")?;
+    if let Some(earlier) = &earlier {
+        earlier.ensure_same_libraries(&plan.libraries)?;
+    }
     fs::create_dir_all(package).with_context(|| format!("Cannot create {}", package.display()))?;
     let (total, free) = (plan.size(), fs4::available_space(package)?);
     let present = files::tree(&package.join(FILES_FOLDER)).size();
@@ -187,6 +281,7 @@ pub fn run(plan: Plan, package: &Path, control: &Control) -> Result<Manifest> {
         vendors: plan.vendors,
         files: Vec::new(),
         registry: plan.registry,
+        libraries: plan.libraries,
         not_copied: plan.not_copied,
         failed: 0,
     };
@@ -213,6 +308,15 @@ pub fn run(plan: Plan, package: &Path, control: &Control) -> Result<Manifest> {
     };
     write().with_context(|| format!("Cannot write {}", path.display()))?;
     Ok(manifest)
+}
+
+/// Compares the real folders: the same one can be written in many ways, or reached through a link.
+fn overlaps_a_source(plan: &Plan, package: &Path) -> bool {
+    let package = files::real_path(package);
+    let folders: HashSet<&Path> = plan.files.values().filter_map(|(source, _)| source.parent()).collect();
+    folders.iter().any(|folder| files::real_path(folder).starts_with(&package))
+        // the next backup would copy this one
+        || plan.sources.iter().any(|source| package.starts_with(files::real_path(source)))
 }
 
 fn save(portable: &PortablePath, source: &Path, package: &Path) -> Result<SavedFile> {
@@ -252,13 +356,25 @@ pub fn copy_checked(source: &Path, target: &Path, expected: Option<&str>) -> Res
     partial.as_file().sync_all()?;
     ensure!(hash(partial.path())? == written, "the disk did not keep the copy as it was written");
     // on macOS and Linux a program needs its permission to run
-    fs::set_permissions(partial.path(), metadata.permissions())?;
+    fs::set_permissions(partial.path(), plain_permissions(&metadata))?;
     if expected.is_some() {
         partial.persist_noclobber(target)?;
     } else {
         partial.persist(target)?;
     }
     Ok(written)
+}
+
+/// Without the right to run as the owner, which a backup may have been edited to give to any program.
+fn plain_permissions(metadata: &fs::Metadata) -> fs::Permissions {
+    #[allow(unused_mut)]
+    let mut permissions = metadata.permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        permissions.set_mode(permissions.mode() & 0o755);
+    }
+    permissions
 }
 
 fn stream(source: &Path, output: &mut dyn Write) -> Result<(u64, String)> {

@@ -12,13 +12,16 @@ Add a row whenever a shared building block appears.
 | Need | Use |
 | --- | --- |
 | Compare two names | `names::same`, `names::similar` |
+| Order names and versions | `names::sort_key` |
+| "1 file", "2 files" | `files::counted` |
+| The folders to read | `places::plugin_folders` |
 | Visit a folder | `files::tree` |
 | A path valid on another computer | `places::Places` |
 | Copy a file and check it | `backup::copy_checked` |
 | A name of the system, not of a vendor | `names::is_system` |
 | A new column of the list | `COLUMNS` in `src/export/mod.rs` |
 | Progress and stop in the window | `gui/job.rs` |
-| Colours, buttons, cards | `gui/theme.rs` (same file as in wav2flac-samples-converter: change both) |
+| Colours, buttons, cards, hand-drawn lines | `gui/theme.rs` (same file as in wav2flac-samples-converter: change both) |
 | Licences of the crates | `scripts/licenses.py` (same file as in wav2flac: change both) |
 
 ## Hot spots (touched by most changes)
