@@ -4,6 +4,11 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+### Changed
+
+- New icon, a hand-drawn plug. The window shows it too, instead of a default one, and so should the macOS app
+  (not tried on a Mac).
+
 ## [2.1.1] - 2026-12-22
 
 ### Added

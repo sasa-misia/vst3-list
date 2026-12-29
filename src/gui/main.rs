@@ -23,11 +23,19 @@ const TITLE: &str = "VST plugins";
 const WINDOW_SIZE: [f32; 2] = [1100.0, 740.0];
 const MIN_WINDOW_SIZE: [f32; 2] = [720.0, 480.0];
 const MARGIN: i8 = 24;
+/// macOS shows the icon large in the Dock; the others show it small, where few wide strokes are clearer.
+const ICON: &[u8] = if cfg!(target_os = "macos") {
+    include_bytes!("../../assets/vst3-list.png")
+} else {
+    include_bytes!("../../assets/vst3-list_mid.png")
+};
 
 fn main() -> eframe::Result {
+    let icon = eframe::icon_data::from_png_bytes(ICON).expect("the icon inside the program is a valid PNG");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(TITLE)
+            .with_icon(icon)
             .with_inner_size(WINDOW_SIZE)
             .with_min_inner_size(MIN_WINDOW_SIZE),
         ..Default::default()
