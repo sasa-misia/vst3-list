@@ -4,6 +4,12 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-29
+
+**Moving plugins to another computer is experimental**: backup and restore were tried only on test folders, never with a
+real move. Keep the old computer as it is until everything works on the new one. The macOS files are added after the
+others and have not been tried on a Mac.
+
 ### Added
 
 - The window says why the list is empty, and how many plugins the search and the filter leave ("3 of 72").

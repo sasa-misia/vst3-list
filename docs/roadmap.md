@@ -3,11 +3,12 @@
 What remains, in priority order, with enough context to pick each item up. Decisions:
 [decisions/](decisions/README.md). Plans for multi-step items: [plans/](plans/TEMPLATE.md).
 
-## Status (2026-12-21)
+## Status (2026-12-29)
 
 Where the work stands, to pick it up later (≤ 30 lines; history goes to `CHANGELOG.md`):
 
-- Version 2.1.1 is released: list, window, inventory, backup, restore. It writes the lists next to the program.
+- Version 2.2.0 is released: list, window, inventory; backup and restore, also of single plugins and sample libraries,
+  are experimental until MOV-01 has worked. It writes the lists next to the program.
 
 ## Backlog
 
