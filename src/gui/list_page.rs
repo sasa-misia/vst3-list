@@ -14,6 +14,7 @@ const SEARCH_WIDTH: f32 = 300.0;
 const SEARCH_SHARE: f32 = 0.35;
 /// Above the text of an empty list.
 const EMPTY_SPACE: f32 = 60.0;
+const EMPTY_PICTURE_SIDE: f32 = 96.0;
 
 type Value = fn(&Plugin) -> String;
 const COLUMNS: &[(&str, f32, Value)] = &[
@@ -51,10 +52,10 @@ impl Default for ListPage {
 }
 
 impl ListPage {
-    pub fn show(&mut self, ui: &mut egui::Ui, scan: &Scan) -> Option<Request> {
+    pub fn show(&mut self, ui: &mut egui::Ui, scan: &Scan, picture: &egui::TextureHandle) -> Option<Request> {
         let request = ui
             .horizontal(|ui| {
-                ui.heading("VST plugins");
+                crate::title(ui, picture);
                 let (total, shown) = (scan.plugins.len(), self.rows.as_ref().map(Vec::len));
                 theme::weak(
                     ui,
@@ -65,7 +66,7 @@ impl ListPage {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), menu).inner
             })
             .inner;
-        ui.add_space(4.0);
+        theme::separator(ui);
         if self.filters(ui, scan) {
             self.rows = None;
             // the number near the title is already drawn
@@ -76,7 +77,7 @@ impl ListPage {
             theme::error(ui, format!("Folder not read: {error}"));
         }
         if rows.is_empty() {
-            let reset = self.nothing_to_show(ui, scan);
+            let reset = self.nothing_to_show(ui, scan, picture);
             self.rows = (!reset).then_some(rows);
             return request;
         }
@@ -94,9 +95,10 @@ impl ListPage {
     }
 
     /// Says why the list is empty and what to do; `true` when search and filter were cleared.
-    fn nothing_to_show(&mut self, ui: &mut egui::Ui, scan: &Scan) -> bool {
+    fn nothing_to_show(&mut self, ui: &mut egui::Ui, scan: &Scan, picture: &egui::TextureHandle) -> bool {
         ui.add_space(EMPTY_SPACE);
         ui.vertical_centered(|ui| {
+            theme::show_picture(ui, picture, EMPTY_PICTURE_SIDE);
             if !scan.plugins.is_empty() {
                 ui.label("No plugin matches the search and the filter.");
                 let reset = ui.button("Show all").clicked();

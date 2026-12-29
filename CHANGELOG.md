@@ -12,6 +12,7 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 - New icon, a hand-drawn plug. The window shows it too, instead of a default one, and so should the macOS app
   (not tried on a Mac).
+- The window takes the petrol and cream of the icon, with a few hand-drawn lines, in the light and in the dark theme.
 - In the lists, names and versions are ordered by the value of their numbers: 1.9 comes before 1.10.
 
 ### Fixed

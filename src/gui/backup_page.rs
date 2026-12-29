@@ -20,6 +20,7 @@ impl BackupPage {
     pub fn show(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let mut request = None;
         ui.heading("Back up plugins");
+        theme::separator(ui);
         theme::weak(
             ui,
             "Copies the plugins with their folders and registry keys. Licences are not transferred: \

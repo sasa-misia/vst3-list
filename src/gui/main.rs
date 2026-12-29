@@ -29,6 +29,9 @@ const ICON: &[u8] = if cfg!(target_os = "macos") {
 } else {
     include_bytes!("../../assets/vst3-list_mid.png")
 };
+/// The same drawing with a wavy edge, for the page only: the icon of a program has a clean one.
+const PICTURE: &[u8] = include_bytes!("../../assets/vst3-list_hand.png");
+const PICTURE_SIDE: f32 = 36.0;
 
 fn main() -> eframe::Result {
     let icon = eframe::icon_data::from_png_bytes(ICON).expect("the icon inside the program is a valid PNG");
@@ -47,9 +50,17 @@ fn main() -> eframe::Result {
         options,
         Box::new(|creation| {
             theme::apply(&creation.egui_ctx);
-            Ok(Box::new(App::new(&creation.egui_ctx, places::plugin_folders(folders))))
+            let drawing = eframe::icon_data::from_png_bytes(PICTURE)?;
+            let picture = theme::picture(&creation.egui_ctx, "drawing", &drawing);
+            Ok(Box::new(App::new(&creation.egui_ctx, picture, places::plugin_folders(folders))))
         }),
     )
+}
+
+/// Title of the pages without a list, with the drawing.
+fn title(ui: &mut egui::Ui, picture: &egui::TextureHandle) {
+    theme::show_picture(ui, picture, PICTURE_SIDE);
+    ui.heading(TITLE);
 }
 
 /// What a finished operation brings back.
@@ -80,6 +91,7 @@ enum Page {
 }
 
 struct App {
+    picture: egui::TextureHandle,
     /// The last ones asked for, also when they could not be read.
     folders: Vec<PathBuf>,
     places: Arc<Places>,
@@ -110,8 +122,9 @@ impl eframe::App for App {
 }
 
 impl App {
-    fn new(ctx: &egui::Context, folders: Vec<PathBuf>) -> Self {
+    fn new(ctx: &egui::Context, picture: egui::TextureHandle, folders: Vec<PathBuf>) -> Self {
         let mut app = Self {
+            picture,
             folders: Vec::new(),
             places: Arc::new(Places::detect(&folders)),
             scan: Arc::default(),
@@ -126,7 +139,8 @@ impl App {
 
     fn contents(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         if let Some(job) = &self.job {
-            ui.heading(TITLE);
+            ui.horizontal(|ui| title(ui, &self.picture));
+            theme::separator(ui);
             theme::card(ui, |ui| job.show(ui));
             return None;
         }
@@ -144,7 +158,7 @@ impl App {
             self.message = None;
         }
         match &mut self.page {
-            Page::List => self.list.show(ui, &self.scan),
+            Page::List => self.list.show(ui, &self.scan, &self.picture),
             Page::Backup(page) => page.show(ui),
             Page::Restore(page) => page.show(ui),
         }
@@ -241,11 +255,13 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::ICON;
+    use super::{ICON, PICTURE};
 
     #[test]
-    fn the_icon_of_the_window_can_be_read() {
-        let icon = eframe::icon_data::from_png_bytes(ICON).unwrap();
-        assert_eq!(icon.width, icon.height);
+    fn the_drawings_can_be_read() {
+        for drawing in [ICON, PICTURE] {
+            let drawing = eframe::icon_data::from_png_bytes(drawing).unwrap();
+            assert_eq!(drawing.width, drawing.height);
+        }
     }
 }

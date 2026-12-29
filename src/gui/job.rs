@@ -53,7 +53,7 @@ impl<T: Send + 'static> Job<T> {
         let (done, total) = (self.done.load(Ordering::Relaxed), self.total.load(Ordering::Relaxed));
         ui.label(self.title);
         if total > 0 {
-            ui.add(egui::ProgressBar::new((done as f64 / total as f64) as f32).desired_height(8.0));
+            crate::theme::progress(ui, (done as f64 / total as f64) as f32);
         } else {
             ui.spinner();
         }

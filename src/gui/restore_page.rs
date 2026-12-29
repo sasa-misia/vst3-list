@@ -21,6 +21,7 @@ impl RestorePage {
     pub fn show(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let plan = self.plan.take()?;
         ui.heading("Restore a backup");
+        theme::separator(ui);
         theme::weak(
             ui,
             "Files already on this computer are never replaced. Restore only backups made by you: plugins are programs.",
